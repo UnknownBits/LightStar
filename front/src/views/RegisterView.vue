@@ -1,41 +1,95 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
+import { ApiError } from '@/api'
+import { useAuthStore } from '@/stores/auth'
 
-const notice = ref('')
+const auth = useAuthStore()
+const router = useRouter()
 
-function submit() {
-  notice.value = '注册接口正在接入中，敬请期待。'
+const email = ref('')
+const displayName = ref('')
+const password = ref('')
+const confirm = ref('')
+const error = ref('')
+const submitting = ref(false)
+
+const strength = computed(() => {
+  const value = password.value
+  if (!value) return { level: 0, label: '至少 8 位字符' }
+  let score = 0
+  if (value.length >= 8) score += 1
+  if (value.length >= 12) score += 1
+  if (/[a-zA-Z]/.test(value) && /\d/.test(value)) score += 1
+  if (/[^a-zA-Z0-9]/.test(value)) score += 1
+  const labels = ['太短了', '偏弱', '一般', '不错', '很强']
+  return { level: Math.min(score, 4), label: labels[Math.min(score, 4)] }
+})
+
+async function onSubmit() {
+  if (submitting.value) return
+  error.value = ''
+  if (!email.value.trim()) {
+    error.value = '请输入邮箱'
+    return
+  }
+  if (password.value.length < 8) {
+    error.value = '密码至少需要 8 位字符'
+    return
+  }
+  if (password.value !== confirm.value) {
+    error.value = '两次输入的密码不一致'
+    return
+  }
+
+  submitting.value = true
+  try {
+    await auth.register({
+      email: email.value.trim(),
+      password: password.value,
+      display_name: displayName.value.trim() || undefined,
+    })
+    router.replace('/account')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '注册失败，请重试'
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
 <template>
   <div class="auth">
     <Card title="注册 LightStar 账号" icon="✨">
-      <form class="auth__form" @submit.prevent="submit">
-        <div class="field">
-          <label for="reg-username">用户名</label>
-          <input
-            id="reg-username"
-            name="username"
-            type="text"
-            autocomplete="username"
-            placeholder="请输入用户名"
-            required
-          >
-        </div>
+      <form class="auth__form" @submit.prevent="onSubmit">
+        <div v-if="error" class="alert" role="alert">{{ error }}</div>
 
         <div class="field">
           <label for="reg-email">邮箱</label>
           <input
             id="reg-email"
-            name="email"
+            v-model="email"
             type="email"
-            autocomplete="email"
-            placeholder="请输入邮箱"
+            autocomplete="username"
+            placeholder="you@example.com"
+            :disabled="submitting"
             required
+          >
+        </div>
+
+        <div class="field">
+          <label for="reg-name">昵称 <span class="optional">可选</span></label>
+          <input
+            id="reg-name"
+            v-model="displayName"
+            type="text"
+            maxlength="32"
+            autocomplete="nickname"
+            placeholder="怎么称呼你"
+            :disabled="submitting"
           >
         </div>
 
@@ -43,30 +97,41 @@ function submit() {
           <label for="reg-password">密码</label>
           <input
             id="reg-password"
-            name="password"
+            v-model="password"
             type="password"
             autocomplete="new-password"
-            placeholder="请输入密码"
+            placeholder="至少 8 位字符"
+            :disabled="submitting"
             required
           >
+          <div class="meter">
+            <span
+              v-for="i in 4"
+              :key="i"
+              class="meter-bar"
+              :class="{ on: strength.level >= i }"
+            />
+            <span class="meter-label">{{ strength.label }}</span>
+          </div>
         </div>
 
         <div class="field">
           <label for="reg-confirm">确认密码</label>
           <input
             id="reg-confirm"
-            name="confirm"
+            v-model="confirm"
             type="password"
             autocomplete="new-password"
             placeholder="请再次输入密码"
+            :disabled="submitting"
             required
           >
         </div>
 
-        <UButton type="success" size="large" native-type="submit" block>创建账号</UButton>
+        <UButton type="success" size="large" native-type="submit" block :disabled="submitting">
+          {{ submitting ? '创建中…' : '创建账号' }}
+        </UButton>
       </form>
-
-      <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
       <template #footer>
         <p>已有账号？<ULink to="/login">返回登录</ULink></p>
@@ -121,7 +186,37 @@ function submit() {
   box-shadow: 0 0 0 3px var(--accent-10);
 }
 
-.notice {
+.optional {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.meter-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border);
+}
+
+.meter-bar.on {
+  background: var(--accent);
+}
+
+.meter-label {
+  min-width: 62px;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.alert {
   padding: 10px 14px;
   border-radius: 10px;
   background: var(--accent-10);

@@ -1,48 +1,141 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
+import { ApiError } from '@/api'
+import { useAuthStore } from '@/stores/auth'
+import { describeWebAuthnError } from '@/utils/webauthn'
 
-const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'https://localhost:7036'
-const loginAction = `${apiBase.replace(/\/$/, '')}/login`
+const auth = useAuthStore()
+const router = useRouter()
+const route = useRoute()
+
+const email = ref('')
+const password = ref('')
+const showPassword = ref(false)
+const error = ref('')
+const passkeyError = ref('')
+const submitting = ref(false)
+const passkeyBusy = ref(false)
+
+const loading = computed(() => submitting.value || passkeyBusy.value)
+
+function goNext() {
+  const target = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  router.replace(target)
+}
+
+async function onPasswordLogin() {
+  if (loading.value) return
+  error.value = ''
+  passkeyError.value = ''
+  if (!email.value.trim() || !password.value) {
+    error.value = '请填写邮箱和密码'
+    return
+  }
+  submitting.value = true
+  try {
+    await auth.login(email.value.trim(), password.value)
+    goNext()
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '登录失败，请重试'
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function onPasskeyLogin() {
+  if (loading.value) return
+  error.value = ''
+  passkeyError.value = ''
+  if (!email.value.trim()) {
+    passkeyError.value = '请先填写注册时使用的邮箱，再调起通行密钥'
+    return
+  }
+  passkeyBusy.value = true
+  try {
+    await auth.loginWithPasskey(email.value.trim())
+    goNext()
+  } catch (err) {
+    passkeyError.value = describeWebAuthnError(err)
+  } finally {
+    passkeyBusy.value = false
+  }
+}
 </script>
 
 <template>
   <div class="auth">
     <Card title="登录 LightStar" icon="🔑">
-      <form :action="loginAction" method="post" class="auth__form">
+      <form class="auth__form" @submit.prevent="onPasswordLogin">
+        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+
         <div class="field">
-          <label for="username">用户名</label>
+          <label for="email">邮箱</label>
           <input
-            id="username"
-            name="username"
-            type="text"
-            autocomplete="username"
-            placeholder="请输入用户名"
+            id="email"
+            v-model="email"
+            name="email"
+            type="email"
+            autocomplete="username webauthn"
+            placeholder="you@example.com"
+            :disabled="loading"
             required
-            autofocus
           >
         </div>
 
         <div class="field">
           <label for="password">密码</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入密码"
-            required
-          >
+          <div class="input-affix">
+            <input
+              id="password"
+              v-model="password"
+              name="password"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              placeholder="请输入密码"
+              :disabled="loading"
+              required
+            >
+            <button
+              class="affix-btn"
+              type="button"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              @click="showPassword = !showPassword"
+            >
+              {{ showPassword ? '隐藏' : '显示' }}
+            </button>
+          </div>
         </div>
 
-        <label class="remember" for="remember-me">
-          <input id="remember-me" name="remember-me" type="checkbox">
-          <span>记住我</span>
-        </label>
-
-        <UButton size="large" native-type="submit" block>登录</UButton>
+        <UButton size="large" native-type="submit" block :disabled="loading">
+          {{ submitting ? '登录中…' : '登录' }}
+        </UButton>
       </form>
+
+      <div class="divider">或</div>
+
+      <div v-if="passkeyError" class="alert" role="alert">{{ passkeyError }}</div>
+
+      <UButton
+        v-if="auth.webAuthnAvailable"
+        type="info"
+        size="large"
+        block
+        :disabled="loading"
+        @click="onPasskeyLogin"
+      >
+        {{ passkeyBusy ? '正在验证…' : '使用通行密钥登录' }}
+      </UButton>
+
+      <p v-if="!auth.webAuthnAvailable" class="hint">
+        当前浏览器不支持 WebAuthn，无法使用通行密钥，请使用密码登录。
+      </p>
+      <p v-else class="hint">
+        通行密钥会调起指纹 / 面容 / PIN 验证，私钥不会发送到服务器。
+      </p>
 
       <template #footer>
         <p>还没有账号？<ULink to="/register">立即注册</ULink></p>
@@ -59,7 +152,7 @@ const loginAction = `${apiBase.replace(/\/$/, '')}/login`
 }
 
 .auth :deep(.u-card) {
-  width: min(420px, 100%);
+  width: min(440px, 100%);
 }
 
 .auth__form {
@@ -97,17 +190,60 @@ const loginAction = `${apiBase.replace(/\/$/, '')}/login`
   box-shadow: 0 0 0 3px var(--accent-10);
 }
 
-.remember {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: 14px;
+.input-affix {
+  position: relative;
+}
+
+.input-affix input {
+  padding-right: 64px;
+}
+
+.affix-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.remember input {
-  accent-color: var(--accent);
+.affix-btn:hover {
+  background: var(--accent-10);
+}
+
+.alert {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--accent-10);
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.hint {
+  font-size: 12px;
+  text-align: center;
 }
 
 .auth p {

@@ -2,13 +2,17 @@
 import { RouterView } from 'vue-router'
 import MenuItem from '@/components/Menu-item.vue'
 import Bar from '@/components/Bar.vue'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 </script>
 
 <template>
   <Bar title="LightStar">
     <menu-item link="/">主页</menu-item>
-    <menu-item link="/login" class="nav-login">登录</menu-item>
-    <menu-item link="/register" variant="pill">注册</menu-item>
+    <menu-item v-if="!auth.isAuthenticated" link="/login" class="nav-login">登录</menu-item>
+    <menu-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</menu-item>
+    <menu-item v-if="auth.isAuthenticated" link="/account" variant="pill">账户</menu-item>
   </Bar>
 
   <main class="layout__content">
