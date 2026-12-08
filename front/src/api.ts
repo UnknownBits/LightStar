@@ -129,6 +129,23 @@ export const api = {
       method: 'PATCH',
       body: { user_id: userId, role },
     }),
+  userPermissions: (userId: string) =>
+    request<{ permissions: Array<{ permission: string; effect: 'allow' | 'deny' }> }>(
+      `/admin/users/${encodeURIComponent(userId)}/permissions`,
+    ),
+  setUserPermission: (
+    userId: string,
+    payload: { permission: string; effect: 'allow' | 'deny' },
+  ) =>
+    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}/permissions`, {
+      method: 'POST',
+      body: payload,
+    }),
+  deleteUserPermission: (userId: string, permission: string) =>
+    request<{ ok: boolean }>(
+      `/admin/users/${encodeURIComponent(userId)}/permissions/${encodeURIComponent(permission)}`,
+      { method: 'DELETE' },
+    ),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),

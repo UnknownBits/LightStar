@@ -33,13 +33,11 @@ const router = createRouter({
       path: '/console',
       name: 'console',
       component: () => import('@/views/ConsoleView.vue'),
-      meta: { title: '控制台', requiresAuth: true },
+      meta: { title: '管理控制台', requiresAuth: true, permission: 'admin:panel' },
     },
     {
       path: '/admin',
-      name: 'admin',
-      component: () => import('@/views/AdminView.vue'),
-      meta: { title: '用户管理', requiresAuth: true, permission: 'admin:panel' },
+      redirect: { name: 'console' },
     },
     {
       path: '/:pathMatch(.*)*',
@@ -60,7 +58,7 @@ router.beforeEach(async (to) => {
   }
   const permission = to.meta.permission
   if (typeof permission === 'string' && !auth.can(permission)) {
-    return { name: 'console' }
+    return { name: 'account' }
   }
   return true
 })

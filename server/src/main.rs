@@ -149,7 +149,9 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/stats", get(api::stats))
         .route("/admin/users", get(api::admin_users))
-        .route("/admin/users/{id}/role", patch(api::admin_set_role));
+        .route("/admin/users/{id}/role", patch(api::admin_set_role))
+        .route("/admin/users/{id}/permissions", get(api::admin_user_permissions).post(api::admin_set_permission))
+        .route("/admin/users/{id}/permissions/{permission}", delete(api::admin_delete_permission));
 
     let index = cfg.dist_dir.join("index.html");
     let static_files = ServeDir::new(&cfg.dist_dir).fallback(ServeFile::new(index.clone()));

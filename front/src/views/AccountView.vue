@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
@@ -11,6 +11,12 @@ import { describeWebAuthnError } from '@/utils/webauthn'
 const auth = useAuthStore()
 const router = useRouter()
 const notice = ref('')
+
+const cards = computed(() => [
+  { key: 'passkeys', label: '通行密钥', value: String(auth.stats.passkeys), detail: '已绑定的登录密钥', tone: 'success', icon: 'key' },
+  { key: 'notes', label: '笔记总数', value: String(auth.stats.notes), detail: '云端记录的笔记', tone: 'info', icon: 'note' },
+  { key: 'pinned', label: '置顶笔记', value: String(auth.stats.pinned), detail: '已标记为置顶', tone: 'warning', icon: 'pin' },
+])
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
@@ -52,6 +58,30 @@ async function logout() {
     </Card>
 
     <template v-else>
+      <div class="stats">
+        <Card v-for="card in cards" :key="card.key" class="stat">
+          <template #head>
+            <span class="stat__icon" :class="`stat__icon--${card.tone}`" aria-hidden="true">
+              <svg v-if="card.icon === 'key'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <circle cx="8" cy="8" r="4"/>
+                <path d="m11 11 9 9M17 17l2-2M19 19l2-2"/>
+              </svg>
+              <svg v-else-if="card.icon === 'note'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M6 3h9l4 4v14H6z"/>
+                <path d="M14 3v5h5M9 13h7M9 17h5"/>
+              </svg>
+              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z"/>
+                <path d="m12 14 2 7"/>
+              </svg>
+            </span>
+            <span class="stat__label">{{ card.label }}</span>
+          </template>
+          <div class="stat__value">{{ card.value }}</div>
+          <p class="stat__detail">{{ card.detail }}</p>
+        </Card>
+      </div>
+
       <Card title="账户信息" icon="👤">
         <dl class="profile">
           <div>
@@ -114,6 +144,10 @@ async function logout() {
           </div>
         </template>
       </Card>
+
+      <p v-if="auth.can('admin:panel')" class="admin-link">
+        <ULink to="/console">前往管理控制台 →</ULink>
+      </p>
     </template>
   </div>
 </template>
@@ -123,9 +157,35 @@ async function logout() {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  max-width: 720px;
+  max-width: 960px;
   margin: 0 auto;
 }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.stat__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-10);
+  color: var(--accent);
+}
+
+.stat__icon svg { width: 20px; height: 20px; }
+.stat__icon--success { color: #10b981; background: rgba(16, 185, 129, .12); }
+.stat__icon--info { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
+.stat__icon--warning { color: #f59e0b; background: rgba(245, 158, 11, .12); }
+
+.stat__label { color: var(--text); font-size: 14px; font-weight: 600; }
+.stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
+.stat__detail { font-size: 12px; }
 
 .profile {
   display: grid;
@@ -194,5 +254,10 @@ async function logout() {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.admin-link {
+  text-align: center;
+  font-size: 13px;
 }
 </style>

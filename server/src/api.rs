@@ -590,6 +590,103 @@ pub async fn admin_set_role(
     Ok(Json(json!({ "ok": true, "role": role })))
 }
 
+/// 列出指定用户的个人权限覆盖（需 admin:panel）。
+pub async fn admin_user_permissions(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(user_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_ADMIN_PANEL) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    let rows = repo::permission_overrides(&state.db, &user_id).await?;
+    let values: Vec<Value> = rows
+        .iter()
+        .map(|o| {
+            json!({
+                "permission": o.permission,
+                "effect": match o.effect {
+                    permissions::OverrideEffect::Allow => "allow",
+                    permissions::OverrideEffect::Deny => "deny",
+                },
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "permissions": values })))
+}
+
+#[derive(Deserialize)]
+pub struct SetPermissionRequest {
+    pub permission: String,
+    pub effect: String,
+}
+
+/// 设置个人权限覆盖（需 user:set_role）。变更目标后提升其 token_version 使权限立即生效。
+pub async fn admin_set_permission(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(user_id): Path<String>,
+    Json(req): Json<SetPermissionRequest>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    if req.permission.len() > 100 || req.permission.is_empty() {
+        return Err(ApiError::bad_request("权限标识不合法"));
+    }
+    let effect = match req.effect.as_str() {
+        "allow" | "deny" => req.effect.as_str(),
+        _ => return Err(ApiError::bad_request("effect 必须是 allow 或 deny")),
+    };
+    // 主键是 (user_id, permission)，先删再插实现 upsert。
+    state
+        .db
+        .delete(
+            "user_permissions",
+            vec![("user_id".into(), eq(&user_id)), ("permission".into(), eq(&req.permission))],
+        )
+        .await?;
+    state
+        .db
+        .insert::<Value>(
+            "user_permissions",
+            json!([{
+                "user_id": user_id,
+                "permission": req.permission,
+                "effect": effect,
+            }]),
+        )
+        .await?;
+    // 目标不是操作者本人时，提升其 token_version 让新权限立即生效。
+    // 改自己时不能提升，否则会把自己的会话踢下线；前端会主动 loadMe() 刷新。
+    if user_id != user.id {
+        repo::bump_token_version(&state.db, &user_id).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// 删除个人权限覆盖（需 user:set_role）。
+pub async fn admin_delete_permission(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((user_id, permission)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    state
+        .db
+        .delete(
+            "user_permissions",
+            vec![("user_id".into(), eq(&user_id)), ("permission".into(), eq(&permission))],
+        )
+        .await?;
+    if user_id != user.id {
+        repo::bump_token_version(&state.db, &user_id).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "service": "lightstar-server" }))
 }
