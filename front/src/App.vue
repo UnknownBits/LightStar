@@ -10,7 +10,7 @@ const auth = useAuthStore()
 <template>
   <Bar title="LightStar">
     <menu-item link="/">主页</menu-item>
-    <menu-item v-if="!auth.isAuthenticated" link="/login" class="nav-login">登录</menu-item>
+    <menu-item v-if="!auth.isAuthenticated" link="/login">登录</menu-item>
     <menu-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</menu-item>
     <menu-item v-if="auth.isAuthenticated" link="/account" variant="pill">账户</menu-item>
   </Bar>
@@ -28,10 +28,6 @@ const auth = useAuthStore()
 </template>
 
 <style scoped>
-.nav-login {
-  color: var(--text);
-}
-
 .layout__content {
   flex: 1;
   width: min(1120px, 100%);

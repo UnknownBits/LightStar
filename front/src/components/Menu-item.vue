@@ -33,8 +33,25 @@ withDefaults(defineProps<{
     box-shadow 0.2s ease;
 }
 
-.menu-item:hover,
+.menu-item:hover {
+  color: var(--accent);
+}
+
 .menu-item.router-link-active {
+  color: var(--accent);
+}
+
+/* 纯文字项：默认白色，选中时保持白色，只改变下划线 */
+.menu-item--text {
+  min-width: 52px;
+  color: var(--text);
+}
+
+.menu-item--text.router-link-active {
+  color: var(--text);
+}
+
+.menu-item--text:hover:not(.router-link-active) {
   color: var(--accent);
 }
 
@@ -48,11 +65,6 @@ withDefaults(defineProps<{
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
-}
-
-/* 纯文字项 */
-.menu-item--text {
-  min-width: 52px;
 }
 
 /* 胶囊项：主题色实心按钮 */
