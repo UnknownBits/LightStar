@@ -10,7 +10,9 @@ const auth = useAuthStore()
 type Role = 'user' | 'moderator' | 'admin'
 
 const users = ref<Array<PublicUser & { last_login_at?: string | null }>>([])
-const selectedId = ref('')
+const editingId = ref('')
+const editName = ref('')
+const editEmail = ref('')
 const overrides = ref<Array<{ permission: string; effect: 'allow' | 'deny' }>>([])
 const newPermission = ref('')
 const newEffect = ref<'allow' | 'deny'>('allow')
@@ -28,8 +30,8 @@ const PERMISSION_OPTIONS = [
   'admin:panel',
 ]
 
-const selected = computed(() => users.value.find((u) => u.id === selectedId.value) ?? null)
-const canManageRoles = computed(() => auth.can('user:set_role'))
+const editing = computed(() => users.value.find((u) => u.id === editingId.value) ?? null)
+const canManage = computed(() => auth.can('user:set_role'))
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
@@ -40,10 +42,6 @@ async function load() {
   loading.value = true
   try {
     users.value = (await api.adminUsers()).users
-    if (!users.value.some((u) => u.id === selectedId.value)) {
-      selectedId.value = users.value[0]?.id ?? ''
-    }
-    await loadOverrides()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '加载失败'
   } finally {
@@ -51,22 +49,31 @@ async function load() {
   }
 }
 
+async function openEditor(row: PublicUser) {
+  editingId.value = row.id
+  editName.value = row.display_name
+  editEmail.value = row.email
+  notice.value = ''
+  error.value = ''
+  await loadOverrides()
+}
+
+function closeEditor() {
+  editingId.value = ''
+  overrides.value = []
+  newPermission.value = ''
+}
+
 async function loadOverrides() {
-  if (!selectedId.value) {
+  if (!editingId.value) {
     overrides.value = []
     return
   }
   try {
-    overrides.value = (await api.userPermissions(selectedId.value)).permissions
+    overrides.value = (await api.userPermissions(editingId.value)).permissions
   } catch {
     overrides.value = []
   }
-}
-
-async function selectUser(id: string) {
-  selectedId.value = id
-  notice.value = ''
-  await loadOverrides()
 }
 
 async function changeRole(row: PublicUser, role: Role) {
@@ -90,31 +97,50 @@ function onRoleChange(row: PublicUser, event: Event) {
   if (role !== row.role) void changeRole(row, role)
 }
 
+async function saveProfile() {
+  if (!editing.value) return
+  error.value = ''
+  loading.value = true
+  try {
+    await api.updateUser(editing.value.id, {
+      display_name: editName.value.trim() || undefined,
+      email: editEmail.value.trim() || undefined,
+    })
+    notice.value = '资料已保存'
+    await load()
+    if (editing.value.id === auth.user?.id) await auth.loadMe()
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
 async function addOverride() {
-  if (!selectedId.value || !newPermission.value.trim()) return
+  if (!editingId.value || !newPermission.value.trim()) return
   error.value = ''
   try {
-    await api.setUserPermission(selectedId.value, {
+    await api.setUserPermission(editingId.value, {
       permission: newPermission.value.trim(),
       effect: newEffect.value,
     })
     notice.value = '权限覆盖已保存'
     newPermission.value = ''
     await loadOverrides()
-    if (selectedId.value === auth.user?.id) await auth.loadMe()
+    if (editingId.value === auth.user?.id) await auth.loadMe()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '保存失败'
   }
 }
 
 async function removeOverride(permission: string) {
-  if (!selectedId.value) return
+  if (!editingId.value) return
   error.value = ''
   try {
-    await api.deleteUserPermission(selectedId.value, permission)
+    await api.deleteUserPermission(editingId.value, permission)
     notice.value = '权限覆盖已移除'
     await loadOverrides()
-    if (selectedId.value === auth.user?.id) await auth.loadMe()
+    if (editingId.value === auth.user?.id) await auth.loadMe()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '删除失败'
   }
@@ -148,220 +174,193 @@ onMounted(() => {
       <div v-if="error" class="alert" role="alert">{{ error }}</div>
       <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
-      <div class="console__grid">
-        <div class="table-wrap">
-          <Card title="账户列表" icon="👥">
-            <div class="toolbar">
-              <p>共 {{ users.length }} 位用户</p>
-              <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
-            </div>
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>用户</th>
-                    <th>邮箱</th>
-                    <th>角色</th>
-                    <th>最近登录</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in users"
-                    :key="row.id"
-                    :class="{ selected: row.id === selectedId }"
-                    @click="selectUser(row.id)"
-                  >
-                    <td class="cell-name">{{ row.display_name }}</td>
-                    <td class="cell-email" :title="row.email">{{ row.email }}</td>
-                    <td><span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span></td>
-                    <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
-                    <td @click.stop>
-                      <select
-                        class="role-select"
-                        :value="row.role"
-                        :disabled="loading || !canManageRoles"
-                        aria-label="设置角色"
-                        @change="onRoleChange(row, $event)"
-                      >
-                        <option value="user">user</option>
-                        <option value="moderator">moderator</option>
-                        <option value="admin">admin</option>
-                      </select>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </Card>
+      <Card title="账户列表" icon="👥" class="user-card">
+        <div class="toolbar">
+          <p>共 {{ users.length }} 位用户</p>
+          <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
         </div>
-
-        <Card :title="selected ? `权限覆盖 · ${selected.display_name}` : '权限覆盖'" icon="🔐">
-          <p class="intro">在角色基础权限之上追加或回收单个权限；deny 优先于 allow。</p>
-          <p v-if="!selected" class="intro">请先在左侧选择一个用户。</p>
-
-          <template v-if="selected">
-            <ul v-if="overrides.length" class="overrides">
-              <li v-for="item in overrides" :key="item.permission">
-                <span class="badge" :class="`badge--${item.effect}`">{{ item.effect }}</span>
-                <code>{{ item.permission }}</code>
-                <UButton size="small" type="danger" outline @click="removeOverride(item.permission)">
-                  移除
-                </UButton>
-              </li>
-            </ul>
-            <p v-else class="intro">该用户没有个人权限覆盖。</p>
-
-            <div class="add-permission">
-              <select v-model="newPermission" aria-label="选择权限">
-                <option value="" disabled>选择权限…</option>
-                <option v-for="option in PERMISSION_OPTIONS" :key="option" :value="option">{{ option }}</option>
-              </select>
-              <select v-model="newEffect" aria-label="覆盖方式">
-                <option value="allow">allow</option>
-                <option value="deny">deny</option>
-              </select>
-              <UButton size="small" :disabled="!newPermission || loading" @click="addOverride">添加</UButton>
-            </div>
-          </template>
-        </Card>
-      </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>用户</th>
+                <th>邮箱</th>
+                <th>角色</th>
+                <th>最近登录</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in users" :key="row.id">
+                <td class="cell-name">{{ row.display_name }}</td>
+                <td class="cell-email" :title="row.email">{{ row.email }}</td>
+                <td><span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span></td>
+                <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
+                <td>
+                  <UButton size="small" outline @click="openEditor(row)">修改</UButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
     </template>
+
+    <!-- 遮罩 + 右侧抽屉 -->
+    <div v-if="editing" class="drawer-mask" @click="closeEditor"></div>
+    <aside v-if="editing" class="drawer" role="dialog" aria-label="编辑用户">
+      <header class="drawer__head">
+        <div>
+          <h2>编辑用户</h2>
+          <p>{{ editing.email }}</p>
+        </div>
+        <button class="drawer__close" aria-label="关闭" @click="closeEditor">×</button>
+      </header>
+
+      <div class="drawer__body">
+        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <div v-if="notice" class="notice" role="status">{{ notice }}</div>
+
+        <section class="drawer__section">
+          <h3>基本资料</h3>
+          <div class="field">
+            <label for="edit-name">昵称</label>
+            <input id="edit-name" v-model="editName" type="text" maxlength="32" :disabled="!canManage">
+          </div>
+          <div class="field">
+            <label for="edit-email">邮箱</label>
+            <input id="edit-email" v-model="editEmail" type="email" :disabled="!canManage">
+          </div>
+          <div class="field">
+            <label for="edit-role">角色</label>
+            <select id="edit-role" :value="editing.role" :disabled="!canManage" @change="onRoleChange(editing, $event)">
+              <option value="user">user</option>
+              <option value="moderator">moderator</option>
+              <option value="admin">admin</option>
+            </select>
+          </div>
+          <UButton size="small" :disabled="!canManage || loading" @click="saveProfile">保存资料</UButton>
+        </section>
+
+        <section class="drawer__section">
+          <h3>权限覆盖</h3>
+          <p class="intro">角色基础权限之上追加或回收权限；deny 优先于 allow。</p>
+          <ul v-if="overrides.length" class="overrides">
+            <li v-for="item in overrides" :key="item.permission">
+              <span class="badge" :class="`badge--${item.effect}`">{{ item.effect }}</span>
+              <code>{{ item.permission }}</code>
+              <UButton size="small" type="danger" outline :disabled="!canManage" @click="removeOverride(item.permission)">移除</UButton>
+            </li>
+          </ul>
+          <p v-else class="intro">该用户没有个人权限覆盖。</p>
+          <div class="add-permission">
+            <select v-model="newPermission" aria-label="选择权限" :disabled="!canManage">
+              <option value="" disabled>选择权限…</option>
+              <option v-for="option in PERMISSION_OPTIONS" :key="option" :value="option">{{ option }}</option>
+            </select>
+            <select v-model="newEffect" aria-label="覆盖方式" :disabled="!canManage">
+              <option value="allow">allow</option>
+              <option value="deny">deny</option>
+            </select>
+            <UButton size="small" :disabled="!canManage || !newPermission || loading" @click="addOverride">添加</UButton>
+          </div>
+        </section>
+
+        <section class="drawer__section">
+          <h3>账户详情</h3>
+          <dl class="info">
+            <div><dt>用户 ID</dt><dd>{{ editing.id }}</dd></div>
+            <div><dt>注册时间</dt><dd>{{ formatDate(editing.created_at) }}</dd></div>
+            <div><dt>最近登录</dt><dd>{{ formatDate(editing.last_login_at) }}</dd></div>
+            <div><dt>密码登录</dt><dd>{{ editing.has_password ? '已启用' : '未设置' }}</dd></div>
+          </dl>
+        </section>
+      </div>
+    </aside>
   </div>
 </template>
 
 <style scoped>
-.console {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
+.console { display: flex; flex-direction: column; gap: 20px; }
 .console__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
-
 .console__head h1 { font-size: 28px; }
 .console__head p { margin-top: 4px; }
 
-.console__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.table-wrap { min-width: 0; }
-.table-wrap :deep(.u-card) { width: 100%; }
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
+.user-card { width: 100%; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .table-scroll { overflow-x: auto; }
-
-table {
-  width: 100%;
-  min-width: 620px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-th, td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  color: var(--text);
-}
+table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text); }
 th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
-tbody tr { cursor: pointer; transition: background-color 0.15s ease; }
-tbody tr:hover { background: var(--accent-10); }
-tbody tr.selected { background: var(--accent-20); }
-
 .cell-name { white-space: nowrap; }
-.cell-email {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.cell-email { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-date { white-space: nowrap; }
 
-.role-select {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-}
-
 .badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 12px;
+  display: inline-block; padding: 2px 8px; border-radius: 999px;
+background: var(--accent-10); color: var(--accent); font-size: 12px;
 }
 .badge--moderator { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
 .badge--admin { color: #10b981; background: rgba(16, 185, 129, .12); }
 .badge--deny { color: #ef4444; background: rgba(239, 68, 68, .12); }
 
-.intro { font-size: 13px; }
-
-.overrides {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  list-style: none;
-  margin-bottom: 14px;
-}
-.overrides li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-.overrides code { flex: 1; color: var(--text); font-size: 12px; }
-
-.add-permission {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-.add-permission select {
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.alert,
-.notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
+.alert, .notice {
+  padding: 10px 14px; border-radius: 10px;
+ background: var(--accent-10); color: var(--accent); font-size: 13px;
 }
 .denied :deep(.u-card) { width: min(480px, 100%); margin: 0 auto; }
 
-@media (max-width: 1100px) {
-  .console__grid { grid-template-columns: 1fr; }
+/* 右侧抽屉 */
+.drawer-mask {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(0, 0, 0, .55); backdrop-filter: blur(2px);
 }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 41;
+  width: min(460px, 100vw);
+  display: flex; flex-direction: column;
+background: var(--surface-strong);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 40px rgba(0, 0, 0, .3);
+}
+.drawer__head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; padding: 20px;
+border-bottom: 1px solid var(--border);
+}
+.drawer__head h2 { font-size: 20px; }
+.drawer__head p { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
+.drawer__close {
+  border: 0; background: transparent; color: var(--text-muted);
+  font-size: 28px; line-height: 1; cursor: pointer;
+}
+.drawer__close:hover { color: var(--text); }
+.drawer__body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.drawer__section { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.drawer__section h3 { font-size: 15px; margin-bottom: 12px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.field label { font-size: 13px; color: var(--text); font-weight: 600; }
+.field input, .field select, .add-permission select {
+  width: 100%; padding: 9px 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+}
+.intro { font-size: 13px; }
+
+.overrides { display: flex; flex-direction: column; gap: 8px; list-style: none; margin-bottom: 14px; }
+.overrides li {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+}
+.overrides code { flex: 1; color: var(--text); font-size: 12px; }
+.add-permission { display: flex; gap: 8px; flex-wrap: wrap; }
+.add-permission select { width: auto; flex: 1; min-width: 130px; }
+
+.info { display: flex; flex-direction: column; gap: 8px; }
+.info div { padding: 8px 10px; border-radius: 10px; background: var(--accent-10); }
+.info dt { font-size: 12px; color: var(--text-muted); }
+.info dd { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 </style>

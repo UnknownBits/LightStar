@@ -590,6 +590,65 @@ pub async fn admin_set_role(
     Ok(Json(json!({ "ok": true, "role": role })))
 }
 
+#[derive(Deserialize)]
+pub struct UpdateUserRequest {
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+}
+
+/// 修改用户资料（昵称 / 邮箱），需 user:set_role 权限。
+pub async fn admin_update_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(user_id): Path<String>,
+    Json(req): Json<UpdateUserRequest>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    let target = repo::user_by_id(&state.db, &user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
+
+    let mut patch = serde_json::Map::new();
+
+    if let Some(name) = req.display_name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ApiError::bad_request("昵称不能为空"));
+        }
+        patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
+    }
+
+    if let Some(email) = req.email {
+        let email = normalize_email(&email)?;
+        if email != target.email {
+            if repo::user_by_email(&state.db, &email).await?.is_some() {
+                return Err(ApiError::conflict("该邮箱已被注册"));
+            }
+            patch.insert("email".into(), json!(email));
+        }
+    }
+
+    if patch.is_empty() {
+        return Err(ApiError::bad_request("没有需要更新的字段"));
+    }
+
+    let updated: Vec<Value> = state
+        .db
+        .update(
+            "app_users",
+            vec![("id".into(), eq(&user_id))],
+            Value::Object(patch),
+        )
+        .await?;
+    // JWT 里带了 email/name，目标不是自己时提升版本让新资料立即生效。
+    if user_id != user.id {
+        repo::bump_token_version(&state.db, &user_id).await?;
+    }
+    Ok(Json(json!({ "ok": true, "user": updated.into_iter().next() })))
+}
+
 /// 列出指定用户的个人权限覆盖（需 admin:panel）。
 pub async fn admin_user_permissions(
     State(state): State<AppState>,

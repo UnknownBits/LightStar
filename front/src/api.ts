@@ -129,6 +129,14 @@ export const api = {
       method: 'PATCH',
       body: { user_id: userId, role },
     }),
+  updateUser: (
+    userId: string,
+    payload: { display_name?: string; email?: string },
+  ) =>
+    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
   userPermissions: (userId: string) =>
     request<{ permissions: Array<{ permission: string; effect: 'allow' | 'deny' }> }>(
       `/admin/users/${encodeURIComponent(userId)}/permissions`,
