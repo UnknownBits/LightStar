@@ -15,6 +15,7 @@ export const useAuthStore = defineStore('auth', () => {
   const stats = ref<UserStats>({ notes: 0, pinned: 0, passkeys: 0 })
   const busy = ref(false)
   const bootstrapped = ref(false)
+  let bootstrapPromise: Promise<void> | null = null
 
   const isAuthenticated = computed(() => Boolean(user.value))
   const webAuthnAvailable = computed(() => webAuthnSupported())
@@ -55,15 +56,18 @@ export const useAuthStore = defineStore('auth', () => {
     stats.value = data.stats
   }
 
-  /** 启动时恢复会话：Cookie 或本地令牌任一有效即可。 */
-  async function bootstrap() {
-    if (bootstrapped.value) return
+  /** 启动时恢复会话：Cookie 或本地令牌任一有效即可。并发调用共享同一 Promise。 */
+  function bootstrap(): Promise<void> {
+    if (bootstrapPromise) return bootstrapPromise
     bootstrapped.value = true
-    try {
-      await loadMe()
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 0)) clear()
-    }
+    bootstrapPromise = (async () => {
+      try {
+        await loadMe()
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 0)) clear()
+      }
+    })()
+    return bootstrapPromise
   }
 
   async function login(email: string, password: string) {

@@ -51,8 +51,8 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) return true
   const auth = useAuthStore()
-  // 刷新页面时等会话恢复完成再判断，避免误跳登录页。
-  if (!auth.bootstrapped) await auth.bootstrap()
+  // 始终等待会话恢复完成（并发共享同一 Promise），避免误跳登录页。
+  await auth.bootstrap()
   if (!auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }

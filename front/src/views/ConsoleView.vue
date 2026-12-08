@@ -85,6 +85,11 @@ async function changeRole(row: PublicUser, role: Role) {
   }
 }
 
+function onRoleChange(row: PublicUser, event: Event) {
+  const role = (event.target as HTMLSelectElement).value as Role
+  if (role !== row.role) void changeRole(row, role)
+}
+
 async function addOverride() {
   if (!selectedId.value || !newPermission.value.trim()) return
   error.value = ''
@@ -150,44 +155,45 @@ onMounted(() => {
               <p>共 {{ users.length }} 位用户</p>
               <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
             </div>
-            <table>
-              <thead>
-                <tr>
-                  <th>用户</th>
-                  <th>邮箱</th>
-                  <th>角色</th>
-                  <th>最近登录</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in users"
-                  :key="row.id"
-                  :class="{ selected: row.id === selectedId }"
-                  @click="selectUser(row.id)"
-                >
-                  <td>{{ row.display_name }}</td>
-                  <td>{{ row.email }}</td>
-                  <td><span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span></td>
-                  <td>{{ formatDate(row.last_login_at) }}</td>
-                  <td @click.stop>
-                    <div class="actions">
-                      <UButton
-                        v-for="option in ['user', 'moderator', 'admin'] as const"
-                        :key="option"
-                        size="small"
-                        :outline="row.role !== option"
-                        :disabled="loading || !canManageRoles || row.role === option"
-                        @click="changeRole(row, option)"
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>用户</th>
+                    <th>邮箱</th>
+                    <th>角色</th>
+                    <th>最近登录</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in users"
+                    :key="row.id"
+                    :class="{ selected: row.id === selectedId }"
+                    @click="selectUser(row.id)"
+                  >
+                    <td class="cell-name">{{ row.display_name }}</td>
+                    <td class="cell-email" :title="row.email">{{ row.email }}</td>
+                    <td><span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span></td>
+                    <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
+                    <td @click.stop>
+                      <select
+                        class="role-select"
+                        :value="row.role"
+                        :disabled="loading || !canManageRoles"
+                        aria-label="设置角色"
+                        @change="onRoleChange(row, $event)"
                       >
-                        {{ option }}
-                      </UButton>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                        <option value="user">user</option>
+                        <option value="moderator">moderator</option>
+                        <option value="admin">admin</option>
+                      </select>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </Card>
         </div>
 
@@ -259,9 +265,16 @@ onMounted(() => {
   margin-bottom: 12px;
 }
 
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table-scroll { overflow-x: auto; }
+
+table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
 th, td {
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   color: var(--text);
@@ -270,6 +283,25 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 tbody tr { cursor: pointer; transition: background-color 0.15s ease; }
 tbody tr:hover { background: var(--accent-10); }
 tbody tr.selected { background: var(--accent-20); }
+
+.cell-name { white-space: nowrap; }
+.cell-email {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-date { white-space: nowrap; }
+
+.role-select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-strong);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
 
 .badge {
   display: inline-block;
@@ -282,8 +314,6 @@ tbody tr.selected { background: var(--accent-20); }
 .badge--moderator { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
 .badge--admin { color: #10b981; background: rgba(16, 185, 129, .12); }
 .badge--deny { color: #ef4444; background: rgba(239, 68, 68, .12); }
-
-.actions { display: flex; gap: 6px; }
 
 .intro { font-size: 13px; }
 
@@ -331,7 +361,7 @@ tbody tr.selected { background: var(--accent-20); }
 }
 .denied :deep(.u-card) { width: min(480px, 100%); margin: 0 auto; }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .console__grid { grid-template-columns: 1fr; }
 }
 </style>
