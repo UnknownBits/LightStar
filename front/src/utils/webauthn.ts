@@ -95,7 +95,10 @@ export async function createPasskey(options: WebAuthnOptions) {
 }
 
 /** 使用通行密钥登录：把服务端的认证选项转换成浏览器选项，并序列化断言。 */
-export async function getPasskey(options: WebAuthnOptions) {
+export async function getPasskey(
+  options: WebAuthnOptions,
+  mediation?: 'conditional' | 'optional',
+) {
   const publicKey: PublicKeyCredentialRequestOptions = {
     challenge: fromB64url(options.challenge),
     rpId: options.rpId,
@@ -106,6 +109,7 @@ export async function getPasskey(options: WebAuthnOptions) {
 
   const credential = (await navigator.credentials.get({
     publicKey,
+    ...(mediation ? { mediation } : {}),
   })) as PublicKeyCredential | null
   if (!credential) throw new Error('未能获取通行密钥')
 

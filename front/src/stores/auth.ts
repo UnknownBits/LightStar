@@ -1,14 +1,12 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiError, api, type PasskeyView, type PublicUser } from '@/api'
-import {
-  createPasskey,
-  describeWebAuthnError,
-  getPasskey,
-  webAuthnSupported,
-} from '@/utils/webauthn'
+import { createPasskey, getPasskey, webAuthnSupported } from '@/utils/webauthn'
 
 const TOKEN_KEY = 'lightstar.token'
+
+/** 自动填充请求可能长期挂起，用递增标记丢弃过期结果。 */
+let autofillGeneration = 0
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem(TOKEN_KEY) || '')
@@ -26,7 +24,12 @@ export const useAuthStore = defineStore('auth', () => {
     else localStorage.removeItem(TOKEN_KEY)
   }
 
+  function cancelPasskeyAutofill() {
+    autofillGeneration += 1
+  }
+
   function clear() {
+    cancelPasskeyAutofill()
     setToken('')
     user.value = null
     passkeys.value = []
@@ -55,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function login(email: string, password: string) {
+    cancelPasskeyAutofill()
     busy.value = true
     try {
       applySession(await api.login({ email, password }))
@@ -69,6 +73,7 @@ export const useAuthStore = defineStore('auth', () => {
     password: string
     display_name?: string
   }) {
+    cancelPasskeyAutofill()
     busy.value = true
     try {
       applySession(await api.register(payload))
@@ -78,17 +83,26 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 用通行密钥登录：不传邮箱时使用发现式凭据，由浏览器展示本机可用密钥。 */
-  async function loginWithPasskey(email?: string) {
-    busy.value = true
+  /**
+   * 启动通行密钥自动填充：在邮箱输入框聚焦时，浏览器会显示本站点可用的通行密钥。
+   * 不弹窗、不占用 busy 状态；用户选择后自动完成登录。
+   */
+  async function startPasskeyAutofill(): Promise<boolean> {
+    if (!webAuthnSupported()) return false
+
+    const generation = ++autofillGeneration
     try {
-      const begin = await api.passkeyLoginBegin(email)
+      const begin = await api.passkeyLoginBegin()
       const options = begin.public_key as Parameters<typeof getPasskey>[0]
-      const credential = await getPasskey(options)
+      const credential = await getPasskey(options, 'conditional')
+      if (generation !== autofillGeneration) return false
+
       applySession(await api.passkeyLoginFinish({ flow_id: begin.flow_id, credential }))
       await loadMe()
-    } finally {
-      busy.value = false
+      return true
+    } catch {
+      // 浏览器不支持条件中介、无可用密钥或用户未选择时静默忽略，保留密码登录。
+      return false
     }
   }
 
@@ -136,12 +150,12 @@ export const useAuthStore = defineStore('auth', () => {
     bootstrap,
     login,
     register,
-    loginWithPasskey,
+    startPasskeyAutofill,
+    cancelPasskeyAutofill,
     addPasskey,
     removePasskey,
     logout,
     loadMe,
     clear,
-    describeWebAuthnError,
   }
 })
