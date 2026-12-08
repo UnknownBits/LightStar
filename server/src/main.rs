@@ -4,6 +4,7 @@ mod db;
 mod error;
 mod models;
 mod passkey;
+mod permissions;
 mod repo;
 mod state;
 
