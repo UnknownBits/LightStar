@@ -7,8 +7,8 @@ import Bar from '@/components/Bar.vue'
 <template>
   <Bar title="LightStar">
     <menu-item link="/">主页</menu-item>
-    <menu-item link="/login">登录</menu-item>
-    <menu-item link="/register">注册</menu-item>
+    <menu-item link="/login" class="nav-login">登录</menu-item>
+    <menu-item link="/register" variant="pill">注册</menu-item>
   </Bar>
 
   <main class="layout__content">
@@ -24,6 +24,10 @@ import Bar from '@/components/Bar.vue'
 </template>
 
 <style scoped>
+.nav-login {
+  color: var(--text);
+}
+
 .layout__content {
   flex: 1;
   width: min(1120px, 100%);
