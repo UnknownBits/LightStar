@@ -33,7 +33,8 @@ function submit() {
   align-items: center;
   gap: 4px;
   width: min(320px, 36vw);
-  padding: 4px 6px 4px 14px;
+  height: 38px;
+  padding: 0 6px 0 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);

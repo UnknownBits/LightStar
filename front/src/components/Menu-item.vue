@@ -21,13 +21,16 @@ withDefaults(defineProps<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 64px;
-  padding: 8px 14px;
+  height: 38px;
+  padding: 0 14px;
   border-radius: 10px;
   color: var(--text-muted);
+  font-size: 14px;
   font-weight: 500;
   text-decoration: none;
-  transition: color 0.2s ease, background-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+  white-space: nowrap;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.15s ease,
+    box-shadow 0.2s ease;
 }
 
 .menu-item:hover,
@@ -35,26 +38,27 @@ withDefaults(defineProps<{
   color: var(--accent);
 }
 
+/* 选中态：主题色下划线 */
 .menu-item.router-link-active::after {
   content: '';
   position: absolute;
   right: 14px;
-  bottom: 2px;
+  bottom: 3px;
   left: 14px;
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
 }
 
-/* 纯文字项：模仿参考图中的“登录” */
+/* 纯文字项 */
 .menu-item--text {
-  min-width: 48px;
-  padding: 8px 10px;
+  min-width: 52px;
 }
 
-/* 胶囊项：模仿参考图中的“注册”，白色改为主题色 */
+/* 胶囊项：主题色实心按钮 */
 .menu-item--pill {
-  padding: 8px 18px;
+  min-width: 68px;
+  padding: 0 18px;
   background: var(--accent);
   color: #fff;
   font-weight: 600;
@@ -63,13 +67,13 @@ withDefaults(defineProps<{
 
 .menu-item--pill:hover {
   color: #fff;
-  filter: brightness(1.08);
+  filter: brightness(1.06);
   transform: translateY(-1px);
 }
 
 .menu-item--pill.router-link-active {
   color: #fff;
-  box-shadow: 0 0 0 3px var(--accent-30);
+  box-shadow: 0 0 0 2px var(--accent-20), 0 4px 12px var(--accent-30);
 }
 
 .menu-item--pill.router-link-active::after {

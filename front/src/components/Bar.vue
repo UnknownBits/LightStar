@@ -24,9 +24,9 @@ defineProps<{ title: string }>()
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-height: 64px;
-  padding: 8px 16px;
+  padding: 8px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--bar-bg);
   backdrop-filter: blur(16px);
@@ -60,7 +60,7 @@ defineProps<{ title: string }>()
 .menu {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
 @media (max-width: 768px) {
