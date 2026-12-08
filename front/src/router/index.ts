@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -26,7 +27,13 @@ const router = createRouter({
       path: '/account',
       name: 'account',
       component: () => import('@/views/AccountView.vue'),
-      meta: { title: '账户' },
+      meta: { title: '账户', requiresAuth: true },
+    },
+    {
+      path: '/console',
+      name: 'console',
+      component: () => import('@/views/ConsoleView.vue'),
+      meta: { title: '控制台', requiresAuth: true },
     },
     {
       path: '/:pathMatch(.*)*',
@@ -35,6 +42,15 @@ const router = createRouter({
       meta: { title: '页面不存在' },
     },
   ],
+})
+
+router.beforeEach(async (to) => {
+  if (!to.meta.requiresAuth) return true
+  const auth = useAuthStore()
+  // 刷新页面时等会话恢复完成再判断，避免误跳登录页。
+  if (!auth.bootstrapped) await auth.bootstrap()
+  if (auth.isAuthenticated) return true
+  return { name: 'login', query: { redirect: to.fullPath } }
 })
 
 router.afterEach((to) => {

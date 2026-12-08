@@ -41,6 +41,12 @@ export interface PasskeyView {
   sign_count: number
 }
 
+export interface UserStats {
+  notes: number
+  pinned: number
+  passkeys: number
+}
+
 interface RequestOptions {
   method?: string
   body?: unknown
@@ -98,7 +104,8 @@ export const api = {
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
-  me: () => request<{ user: PublicUser; passkeys: PasskeyView[] }>('/auth/me'),
+  me: () =>
+    request<{ user: PublicUser; passkeys: PasskeyView[]; stats: UserStats }>('/auth/me'),
 
   passkeyRegisterBegin: () =>
     post<{ flow_id: string; public_key: unknown }>('/passkeys/register/begin'),

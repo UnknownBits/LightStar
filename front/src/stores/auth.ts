@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ApiError, api, type PasskeyView, type PublicUser } from '@/api'
+import { ApiError, api, type PasskeyView, type PublicUser, type UserStats } from '@/api'
 import { createPasskey, getPasskey, webAuthnSupported } from '@/utils/webauthn'
 
 const TOKEN_KEY = 'lightstar.token'
@@ -12,6 +12,7 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem(TOKEN_KEY) || '')
   const user = ref<PublicUser | null>(null)
   const passkeys = ref<PasskeyView[]>([])
+  const stats = ref<UserStats>({ notes: 0, pinned: 0, passkeys: 0 })
   const busy = ref(false)
   const bootstrapped = ref(false)
 
@@ -33,6 +34,7 @@ export const useAuthStore = defineStore('auth', () => {
     setToken('')
     user.value = null
     passkeys.value = []
+    stats.value = { notes: 0, pinned: 0, passkeys: 0 }
   }
 
   function applySession(session: { token: string; user: PublicUser }) {
@@ -44,6 +46,7 @@ export const useAuthStore = defineStore('auth', () => {
     const data = await api.me()
     user.value = data.user
     passkeys.value = data.passkeys
+    stats.value = data.stats
   }
 
   /** 启动时恢复会话：Cookie 或本地令牌任一有效即可。 */
@@ -143,6 +146,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     user,
     passkeys,
+    stats,
     busy,
     bootstrapped,
     isAuthenticated,
