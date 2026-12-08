@@ -84,6 +84,7 @@ async function logout() {
             </div>
             <UButton
               type="danger"
+              outline
               size="small"
               :disabled="auth.busy"
               @click="removePasskey(key.id)"
@@ -107,7 +108,7 @@ async function logout() {
             >
               添加通行密钥
             </UButton>
-            <UButton type="info" size="small" :disabled="auth.busy" @click="logout">
+            <UButton outline size="small" :disabled="auth.busy" @click="logout">
               退出登录
             </UButton>
           </div>

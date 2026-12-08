@@ -128,7 +128,7 @@ async function onSubmit() {
           >
         </div>
 
-        <UButton type="success" size="large" native-type="submit" block :disabled="submitting">
+        <UButton size="large" native-type="submit" block :disabled="submitting">
           {{ submitting ? '创建中…' : '创建账号' }}
         </UButton>
       </form>

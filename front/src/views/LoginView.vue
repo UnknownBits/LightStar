@@ -121,12 +121,16 @@ async function onPasskeyLogin() {
 
       <UButton
         v-if="auth.webAuthnAvailable"
-        type="info"
+        outline
         size="large"
         block
         :disabled="loading"
         @click="onPasskeyLogin"
       >
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="9" cy="9" r="3.4" />
+          <path d="M11.6 11.6 19 19M16 15.5l1.7-1.7M18 17.6l1.7-1.7" />
+        </svg>
         {{ passkeyBusy ? '正在验证…' : '使用通行密钥登录' }}
       </UButton>
 
@@ -158,7 +162,7 @@ async function onPasskeyLogin() {
 .auth__form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .field {
@@ -229,6 +233,7 @@ async function onPasskeyLogin() {
   display: flex;
   align-items: center;
   gap: 12px;
+  margin: 14px 0;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -242,6 +247,7 @@ async function onPasskeyLogin() {
 }
 
 .hint {
+  margin-top: 12px;
   font-size: 12px;
   text-align: center;
 }
