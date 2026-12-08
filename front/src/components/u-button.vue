@@ -83,7 +83,7 @@ const classes = computed(() => bem(undefined, {
   border-radius: 12px;
 }
 
-.u-button--primary { background: #309ef2; }
+.u-button--primary { background: var(--accent); }
 .u-button--info { background: #0ea5e9; }
 .u-button--success { background: #10b981; }
 .u-button--warning { background: #f59e0b; color: #3b2600; }

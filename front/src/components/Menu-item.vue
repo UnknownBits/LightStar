@@ -3,13 +3,14 @@ defineProps<{ link: string }>()
 </script>
 
 <template>
-  <RouterLink :to="link" class="menu-item touch">
+  <RouterLink :to="link" class="menu-item">
     <slot />
   </RouterLink>
 </template>
 
 <style scoped>
 .menu-item {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -19,12 +20,25 @@ defineProps<{ link: string }>()
   color: var(--text-muted);
   font-weight: 500;
   text-decoration: none;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  transition: color 0.2s ease;
 }
 
-.menu-item:hover,
+.menu-item:hover {
+  color: var(--accent);
+}
+
 .menu-item.router-link-active {
   color: var(--accent);
-  background: var(--accent-10);
+}
+
+.menu-item.router-link-active::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  bottom: 2px;
+  left: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 </style>

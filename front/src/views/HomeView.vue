@@ -2,7 +2,6 @@
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
-import ULink from '@/components/u-link.vue'
 
 const router = useRouter()
 
@@ -66,7 +65,7 @@ const features = [
           <li>在游戏内输入服务器地址，加入冒险</li>
         </ol>
         <template #footer>
-          需要帮助？阅读 <ULink to="/about">关于我们</ULink> 或联系社区管理员。
+          需要帮助？请联系社区管理员。
         </template>
       </Card>
     </section>

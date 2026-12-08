@@ -41,7 +41,7 @@ const loginAction = `${apiBase.replace(/\/$/, '')}/login`
           <span>记住我</span>
         </label>
 
-        <UButton type="primary" size="large" native-type="submit" block>登录</UButton>
+        <UButton size="large" native-type="submit" block>登录</UButton>
       </form>
 
       <template #footer>

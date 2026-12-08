@@ -9,7 +9,6 @@ import Bar from '@/components/Bar.vue'
     <menu-item link="/">主页</menu-item>
     <menu-item link="/login">登录</menu-item>
     <menu-item link="/register">注册</menu-item>
-    <menu-item link="/about">关于</menu-item>
   </Bar>
 
   <main class="layout__content">
