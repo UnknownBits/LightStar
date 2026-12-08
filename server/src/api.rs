@@ -272,38 +272,52 @@ pub struct FinishRequest {
 
 #[derive(Deserialize)]
 pub struct PasskeyLoginBeginRequest {
-    pub email: String,
+    /// 可选：传入邮箱时只展示该用户的通行密钥；不传则使用发现式凭据。
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 pub async fn passkey_login_begin(
     State(state): State<AppState>,
     Json(req): Json<PasskeyLoginBeginRequest>,
 ) -> ApiResult<Json<Value>> {
-    let email = req.email.trim().to_lowercase();
-    let user = repo::user_by_email(&state.db, &email)
-        .await?
-        .ok_or_else(|| ApiError::unauthorized("该邮箱没有可用的通行密钥"))?;
-
-    let rows = repo::passkeys_for_user(&state.db, &user.id).await?;
-    if rows.is_empty() {
-        return Err(ApiError::unauthorized("该邮箱没有可用的通行密钥"));
-    }
-
     let challenge = passkey::new_challenge();
-    let allow = rows.iter().map(allow_entry).collect::<Vec<_>>();
-    let options = passkey::authentication_options(&state.rp_id, &challenge, allow);
+    let email = req
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
 
-    let flow_id = Uuid::new_v4().to_string();
-    state
-        .flows
-        .put(
-            flow_id.clone(),
+    let (flow, allow) = if let Some(email) = email {
+        let email = email.to_lowercase();
+        let user = repo::user_by_email(&state.db, &email)
+            .await?
+            .ok_or_else(|| ApiError::unauthorized("该邮箱没有可用的通行密钥"))?;
+        let rows = repo::passkeys_for_user(&state.db, &user.id).await?;
+        if rows.is_empty() {
+            return Err(ApiError::unauthorized("该邮箱没有可用的通行密钥"));
+        }
+        let allow = rows.iter().map(allow_entry).collect::<Vec<_>>();
+        (
             FlowState::Authenticate {
-                user_id: user.id.clone(),
-                challenge,
+                user_id: user.id,
+                challenge: challenge.clone(),
             },
+            allow,
         )
-        .await;
+    } else {
+        // allowCredentials 为空时，浏览器会展示当前站点所有可发现的通行密钥。
+        (
+            FlowState::DiscoverAuthenticate {
+                challenge: challenge.clone(),
+            },
+            vec![],
+        )
+    };
+
+    let options = passkey::authentication_options(&state.rp_id, &challenge, allow);
+    let flow_id = Uuid::new_v4().to_string();
+    state.flows.put(flow_id.clone(), flow).await;
 
     Ok(Json(json!({ "flow_id": flow_id, "public_key": options })))
 }
@@ -318,9 +332,10 @@ pub async fn passkey_login_finish(
         .await
         .ok_or_else(|| ApiError::bad_request("登录流程已过期，请重新开始"))?;
 
-    let (user_id, challenge) = match flow {
-        FlowState::Authenticate { user_id, challenge } => (user_id, challenge),
-        _ => return Err(ApiError::bad_request("登录流程状态不匹配")),
+    let (bound_user, challenge) = match flow {
+        FlowState::Authenticate { user_id, challenge } => (Some(user_id), challenge),
+        FlowState::DiscoverAuthenticate { challenge } => (None, challenge),
+        FlowState::Register { .. } => return Err(ApiError::bad_request("登录流程状态不匹配")),
     };
 
     let credential_id = req
@@ -332,8 +347,9 @@ pub async fn passkey_login_finish(
 
     let row = repo::passkey_by_id(&state.db, &credential_id)
         .await?
-        .filter(|r| r.user_id == user_id)
+        .filter(|r| bound_user.as_deref().map(|u| u == r.user_id).unwrap_or(true))
         .ok_or_else(|| ApiError::unauthorized("凭证不存在或不属于该账户"))?;
+    let user_id = row.user_id.clone();
 
     let stored: StoredKey = serde_json::from_str(&row.public_key)
         .map_err(|e| ApiError::internal(format!("凭证数据损坏：{e}")))?;

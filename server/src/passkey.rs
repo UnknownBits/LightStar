@@ -431,9 +431,8 @@ pub fn registration_options(
         "timeout": 120_000,
         "attestation": "none",
         "authenticatorSelection": {
-            "residentKey": "preferred",
-            "requireResidentKey": false,
-            "userVerification": "preferred"
+            "residentKey": "required",
+            "userVerification": "required"
         },
         "excludeCredentials": exclude,
     })
@@ -448,7 +447,7 @@ pub fn authentication_options(
         "challenge": challenge,
         "rpId": rp_id,
         "timeout": 120_000,
-        "userVerification": "preferred",
+        "userVerification": "required",
         "allowCredentials": allow,
     })
 }

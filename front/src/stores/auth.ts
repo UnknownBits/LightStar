@@ -78,8 +78,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 用通行密钥登录：先取挑战，再调起认证器，最后提交断言。 */
-  async function loginWithPasskey(email: string) {
+  /** 用通行密钥登录：不传邮箱时使用发现式凭据，由浏览器展示本机可用密钥。 */
+  async function loginWithPasskey(email?: string) {
     busy.value = true
     try {
       const begin = await api.passkeyLoginBegin(email)

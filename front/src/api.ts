@@ -107,10 +107,11 @@ export const api = {
     credential: unknown
     label?: string
   }) => post<PasskeyView>('/passkeys/register/finish', payload),
-  passkeyLoginBegin: (email: string) =>
-    post<{ flow_id: string; public_key: unknown }>('/passkeys/login/begin', {
-      email,
-    }),
+  passkeyLoginBegin: (email?: string) =>
+    post<{ flow_id: string; public_key: unknown }>(
+      '/passkeys/login/begin',
+      email ? { email } : {},
+    ),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
   passkeys: () => request<PasskeyView[]>('/passkeys'),

@@ -10,6 +10,8 @@ use crate::db::Db;
 pub enum FlowState {
     Register { user_id: String, challenge: String },
     Authenticate { user_id: String, challenge: String },
+    /// 发现式登录：不绑定邮箱/用户，由浏览器展示该站点可用的通行密钥。
+    DiscoverAuthenticate { challenge: String },
 }
 
 struct Entry {

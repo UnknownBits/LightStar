@@ -50,13 +50,9 @@ async function onPasskeyLogin() {
   if (loading.value) return
   error.value = ''
   passkeyError.value = ''
-  if (!email.value.trim()) {
-    passkeyError.value = '请先填写注册时使用的邮箱，再调起通行密钥'
-    return
-  }
   passkeyBusy.value = true
   try {
-    await auth.loginWithPasskey(email.value.trim())
+    await auth.loginWithPasskey()
     goNext()
   } catch (err) {
     passkeyError.value = describeWebAuthnError(err)
@@ -79,7 +75,7 @@ async function onPasskeyLogin() {
             v-model="email"
             name="email"
             type="email"
-            autocomplete="username webauthn"
+            autocomplete="username"
             placeholder="you@example.com"
             :disabled="loading"
             required
@@ -138,7 +134,7 @@ async function onPasskeyLogin() {
         当前浏览器不支持 WebAuthn，无法使用通行密钥，请使用密码登录。
       </p>
       <p v-else class="hint">
-        通行密钥会调起指纹 / 面容 / PIN 验证，私钥不会发送到服务器。
+        无需输入邮箱，直接选择设备上的通行密钥；私钥不会发送到服务器。
       </p>
 
       <template #footer>
