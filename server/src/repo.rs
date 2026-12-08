@@ -1,4 +1,4 @@
-use serde_json::json;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::auth::now_iso;
@@ -137,7 +137,8 @@ pub async fn update_passkey(
 }
 
 pub async fn delete_passkey(db: &Db, id: &str, user_id: &str) -> ApiResult<bool> {
-    let rows: Vec<PasskeyRow> = db
+    // 这里只需要判断记录是否存在，不能按完整 PasskeyRow 反序列化（只查了 id 列）。
+    let rows: Vec<Value> = db
         .select(
             PASSKEYS,
             vec![
@@ -212,7 +213,7 @@ pub async fn update_note(
 }
 
 pub async fn delete_note(db: &Db, user_id: &str, id: i64) -> ApiResult<bool> {
-    let rows: Vec<NoteRow> = db
+    let rows: Vec<Value> = db
         .select(
             NOTES,
             vec![
