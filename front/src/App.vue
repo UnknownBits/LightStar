@@ -5,23 +5,32 @@ import Bar from "@/components/Bar.vue";
 </script>
 
 <template>
-  <Bar title="LightStar">
+  <div>
+    <Bar title="LightStar">
       <menu-item link="/">主页</menu-item>
       <menu-item link="/login">登录</menu-item>
-      <menu-item link="/">注册</menu-item>
-  </Bar>
-  <RouterView/>
-  <div class="none"/>
-  <div class="side-bar">
-    <div class="">
-      <p>"Minecraft" 以及 "我的世界" 为 Mojang Synergies AB 的商标，本站与 Mojang 以及 Microsoft 没有从属关系 © 2023 -
-        2025 UnknownBits || 由 LightStar Server 强力驱动。</p>
+      <menu-item link="/register">注册</menu-item>
+    </Bar>
+    <main>
+      <RouterView/>
+    </main>
+    <div class="none"/>
+    <div class="side-bar">
+      <div class="">
+        <p>"Minecraft" 以及 "我的世界" 为 Mojang Synergies AB 的商标，本站与 Mojang 以及 Microsoft 没有从属关系 © 2023 -
+          2025 UnknownBits || 由 LightStar Server 强力驱动。</p>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-
+main {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  padding: 8px;
+}
 
 .side-bar{
   display: flex;

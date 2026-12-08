@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import {useRoute} from "vue-router";
-import {ref, watch} from "vue";
-import Img from "@/components/Img.vue";
 import SearchBox from "@/components/SearchBox.vue";
 
 interface Props {
@@ -10,21 +7,12 @@ interface Props {
 }
 
 const props = defineProps<Props>();
-
-const route = useRoute()
-let isBarShow = ref(true);
-console.log(route)
-watch(() => route.name, async newName => {
-  isBarShow.value = true;
-  // if (newName === "login") isBarShow.value = false;
-  // if (newName === "register") isBarShow.value = false;
-})
 </script>
 
 <template>
-  <header v-if="isBarShow" class="bar">
+  <header class="bar">
     <div class="title touch" tabindex="0">
-      <img class="logo" src="@/assets/logo.webp"/>
+      <img class="logo" src="@/assets/logo.webp" alt=""/>
       <div class="text">{{ title }}</div>
     </div>
     <SearchBox></SearchBox>
@@ -59,6 +47,7 @@ watch(() => route.name, async newName => {
 .text {
   font-weight: bolder;
   font-size: 24px;
+  color: rgba(150, 83, 83, 1);
 }
 
 .menu{

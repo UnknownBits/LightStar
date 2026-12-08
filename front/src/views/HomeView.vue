@@ -1,19 +1,12 @@
 <script lang="ts" setup>
 import Card from "@/components/Card.vue";
+import UButton from "@/components/u-button.vue";
 </script>
 
 <template>
-  <main>
-    <Card>
-      AAAAAAAA
-    </Card>
-  </main>
+    <u-Button size="large" type="primary"/>
 </template>
 
 <style scoped>
-main {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-evenly;
-}
+
 </style>

@@ -27,7 +27,4 @@ const props = defineProps<Props>();
   backdrop-filter: blur(15px);
 }
 
-.img {
-  background-image: url("/img.png");
-}
 </style>
