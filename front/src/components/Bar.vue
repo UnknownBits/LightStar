@@ -1,59 +1,80 @@
 <script setup lang="ts">
-import SearchBox from "@/components/SearchBox.vue";
+import SearchBox from '@/components/SearchBox.vue'
 
-interface Props {
-  title: string
-  bar?: number
-}
-
-const props = defineProps<Props>();
+defineProps<{ title: string }>()
 </script>
 
 <template>
   <header class="bar">
-    <div class="title touch" tabindex="0">
-      <img class="logo" src="@/assets/logo.webp" alt=""/>
-      <div class="text">{{ title }}</div>
-    </div>
-    <SearchBox></SearchBox>
-    <div class="menu">
-      <slot/>
-    </div>
+    <RouterLink to="/" class="brand touch" :aria-label="title">
+      <img class="logo" src="@/assets/logo.webp" alt="">
+      <span class="text">{{ title }}</span>
+    </RouterLink>
+    <SearchBox class="bar__search hidden-xs" />
+    <nav class="menu" aria-label="主导航">
+      <slot />
+    </nav>
   </header>
 </template>
 
 <style scoped>
-.bar{
-  height: 64px;
-  padding: 0 8px;
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
-  backdrop-filter: blur(15px);
+  gap: 16px;
+  min-height: 64px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bar-bg);
+  backdrop-filter: blur(16px);
 }
 
-.title {
-  display: flex;
-  padding: 0 8px;
-  margin: 4px 8px;
+.brand {
+  display: inline-flex;
   align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  text-decoration: none;
 }
 
 .logo {
-  display: flex;
-  height: 48px;
-  padding-right: 16px;
+  height: 44px;
+  filter: drop-shadow(0 2px 4px rgba(48, 158, 242, 0.3));
 }
 
 .text {
-  font-weight: bolder;
-  font-size: 24px;
-  color: rgba(150, 83, 83, 1);
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
-.menu{
+.bar__search {
+  margin-left: auto;
+}
+
+.menu {
   display: flex;
-  flex: auto;
-  justify-content: flex-end;
   align-items: center;
+  gap: 4px;
+}
+
+@media (max-width: 768px) {
+  .bar {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .text {
+    font-size: 18px;
+  }
+
+  .logo {
+    height: 36px;
+  }
 }
 </style>

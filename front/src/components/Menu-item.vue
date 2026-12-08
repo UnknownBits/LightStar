@@ -1,27 +1,30 @@
 <script setup lang="ts">
-defineProps({
-  link: String,
-})
+defineProps<{ link: string }>()
 </script>
 
 <template>
-  <router-link :to="link" class="touch menu-item" tabindex="0">
-    <div class="menu-item-content">
-      <slot/>
-    </div>
-  </router-link>
-
+  <RouterLink :to="link" class="menu-item touch">
+    <slot />
+  </RouterLink>
 </template>
 
 <style scoped>
-.menu-item-content {
-  display: table-cell;
-  vertical-align: middle;
-}
-.menu-item{
-  display: table;
-  text-align: center;
-  width: 64px;
+.menu-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-weight: 500;
   text-decoration: none;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.menu-item:hover,
+.menu-item.router-link-active {
+  color: var(--accent);
+  background: var(--accent-10);
 }
 </style>

@@ -1,12 +1,192 @@
-<script lang="ts" setup>
-import Card from "@/components/Card.vue";
-import UButton from "@/components/u-button.vue";
+<script setup lang="ts">
+import { useRouter } from 'vue-router'
+import Card from '@/components/Card.vue'
+import UButton from '@/components/u-button.vue'
+import ULink from '@/components/u-link.vue'
+
+const router = useRouter()
+
+const features = [
+  {
+    icon: '🛡️',
+    title: '服务器状态',
+    description: '随时掌握 LightStar Server 的在线状态、版本信息与延迟表现。',
+  },
+  {
+    icon: '📢',
+    title: '社区动态',
+    description: '第一时间获取开服公告、活动预告与版本更新说明。',
+  },
+  {
+    icon: '🎮',
+    title: '玩家指南',
+    description: '快速上手服务器规则、常用指令与玩法介绍。',
+  },
+]
 </script>
 
 <template>
-    <u-Button size="large" type="primary"/>
+  <div class="home">
+    <section class="hero">
+      <div class="hero__content">
+        <span class="hero__badge">Minecraft 社区服务器</span>
+        <h1>欢迎来到 LightStar</h1>
+        <p>与志同道合的玩家一起探索、建造与冒险。加入我们，开启属于你的方块世界。</p>
+        <div class="hero__actions">
+          <UButton type="primary" size="large" @click="router.push('/register')">立即加入</UButton>
+          <UButton type="info" size="large" @click="router.push('/login')">登录社区</UButton>
+        </div>
+      </div>
+      <div class="hero__panel" aria-hidden="true">
+        <div class="hero__orb" />
+        <p>LIGHTSTAR SERVER</p>
+        <span>在线 · 一个可持续冒险的世界</span>
+      </div>
+    </section>
+
+    <section class="features">
+      <h2>社区功能</h2>
+      <div class="features__grid">
+        <Card
+          v-for="feature in features"
+          :key="feature.title"
+          :title="feature.title"
+          :icon="feature.icon"
+        >
+          {{ feature.description }}
+        </Card>
+      </div>
+    </section>
+
+    <section class="start">
+      <Card title="快速开始">
+        <ol class="start__steps">
+          <li>注册一个 LightStar 社区账号</li>
+          <li>查看玩家指南，了解服务器规则</li>
+          <li>在游戏内输入服务器地址，加入冒险</li>
+        </ol>
+        <template #footer>
+          需要帮助？阅读 <ULink to="/about">关于我们</ULink> 或联系社区管理员。
+        </template>
+      </Card>
+    </section>
+  </div>
 </template>
 
 <style scoped>
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
 
+.hero {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  align-items: center;
+  gap: 32px;
+  padding: 44px 36px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: linear-gradient(135deg, var(--accent-10), transparent 65%), var(--surface);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+}
+
+.hero__badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-10);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.hero h1 {
+  margin: 16px 0 12px;
+  font-size: clamp(30px, 5vw, 46px);
+}
+
+.hero p {
+  max-width: 560px;
+  font-size: 16px;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.hero__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-strong);
+  text-align: center;
+  overflow: hidden;
+}
+
+.hero__orb {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 12px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #1e77f2, #1cc4fa);
+  box-shadow: 0 12px 32px rgba(30, 119, 242, .35);
+  transform: rotate(45deg);
+}
+
+.hero__panel p {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.hero__panel span {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.features h2,
+.start h2 {
+  margin-bottom: 16px;
+  font-size: 22px;
+}
+
+.features__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.start__steps {
+  padding-left: 20px;
+  color: var(--text-muted);
+}
+
+.start__steps li + li {
+  margin-top: 8px;
+}
+
+@media (max-width: 860px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 32px 24px;
+  }
+
+  .hero__panel {
+    min-height: 180px;
+  }
+}
 </style>

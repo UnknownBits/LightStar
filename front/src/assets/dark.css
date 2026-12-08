@@ -1,54 +1,38 @@
 @media (prefers-color-scheme: dark) {
-    :root {
-        --small-border: #B6B6B6;
-        --large-border: #C7C7C7;
-        --big-background: #292929;
-        --special-background: #121212;
+  :root {
+    color-scheme: dark;
 
-        --small-background: #313131;
-        --small-background-hover: #3C3C3C;
-        --small-background-active: #414141;
-        --small-background-selection: #454545;
+    --page-bg: #0f141b;
+    --surface: rgba(30, 41, 55, .72);
+    --surface-strong: #1f2937;
+    --border: rgba(255, 255, 255, .12);
+    --shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    --bar-bg: rgba(17, 24, 39, .78);
+    --text: #e5e7eb;
+    --text-muted: #9ca3af;
+    --accent-strong: #60a5fa;
 
-        --medium-background: #353535;
-        --large-background: #414141;
+    --small-border: #B6B6B6;
+    --large-border: #C7C7C7;
+    --big-background: #292929;
+    --special-background: #121212;
+    --small-background: #313131;
+    --small-background-hover: #3C3C3C;
+    --small-background-active: #414141;
+    --small-background-selection: #454545;
+    --medium-background: #353535;
+    --large-background: #414141;
+  }
 
+  .touch:hover {
+    background: var(--small-background-hover);
+  }
 
-    }
+  .touch:active {
+    background: var(--small-background-active);
+  }
 
-    .bar {
-        box-shadow: 0 2px 4px #FFFFFF20;
-        background-color: rgba(49, 49, 49, 0.25);
-    }
-
-    .card {
-        box-shadow: 0 2px 4px #FFFFFF20;
-        background-color: rgba(49, 49, 49, 0.25);
-    }
-    .logo {
-        filter: drop-shadow(0px 2px 4px #409eff);
-    }
-// 发光logo
-
-    h1{ color: #EAEAEA; }
-    h2{ color: #E5E5E5; }
-    h3{ color: #DDDDDD; }
-    h4{ color: #D0D0D0; }
-    h5{ color: #C8C8C8; }
-    h6{ color: #BABABA; }
-    p{ color: #BABABA; }
-
-    .touch:hover {
-        background: #3C3C3C;
-    }
-
-    .touch:active {
-
-        background: #414141;
-    }
-
-    .touch::selection {
-
-        background: #454545;
-    }
+  .logo {
+    filter: drop-shadow(0 2px 4px #409eff);
+  }
 }
