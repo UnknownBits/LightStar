@@ -57,12 +57,14 @@ withDefaults(defineProps<{
 
 /* 胶囊项：主题色实心按钮 */
 .menu-item--pill {
-  min-width: 68px;
-  padding: 0 18px;
+  height: 32px;
+  min-width: 64px;
+  padding: 0 16px;
+  border-radius: 9px;
   background: var(--accent);
   color: #fff;
   font-weight: 600;
-  box-shadow: 0 4px 12px var(--accent-30);
+  box-shadow: 0 3px 10px var(--accent-30);
 }
 
 .menu-item--pill:hover {
