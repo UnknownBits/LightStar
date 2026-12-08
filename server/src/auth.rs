@@ -8,16 +8,22 @@ use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation}
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ApiError, ApiResult};
+use crate::permissions::{self, Role};
+use crate::repo;
 use crate::state::AppState;
 
 pub const SESSION_COOKIE: &str = "lightstar_session";
-const TOKEN_TTL_SECS: i64 = 60 * 60 * 24 * 7;
+/// 访问令牌 1 小时；权限变更通过 token_version 即时吊销。
+const TOKEN_TTL_SECS: i64 = 60 * 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: String,
     pub email: String,
     pub name: String,
+    pub role: String,
+    pub perms: Vec<String>,
+    pub ver: i64,
     pub exp: i64,
     pub iat: i64,
 }
@@ -28,6 +34,14 @@ pub struct AuthUser {
     pub id: String,
     pub email: String,
     pub name: String,
+    pub role: Role,
+    pub permissions: Vec<String>,
+}
+
+impl AuthUser {
+    pub fn can(&self, permission: &str) -> bool {
+        permissions::has_permission(&self.permissions, permission)
+    }
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {
@@ -47,12 +61,23 @@ pub fn verify_password(hash: &str, password: &str) -> bool {
     }
 }
 
-pub fn issue_token(secret: &str, id: &str, email: &str, name: &str) -> ApiResult<String> {
+pub fn issue_token(
+    secret: &str,
+    id: &str,
+    email: &str,
+    name: &str,
+    role: &str,
+    perms: Vec<String>,
+    ver: i64,
+) -> ApiResult<String> {
     let now = chrono_now();
     let claims = Claims {
         sub: id.to_string(),
         email: email.to_string(),
         name: name.to_string(),
+        role: role.to_string(),
+        perms,
+        ver,
         iat: now,
         exp: now + TOKEN_TTL_SECS,
     };
@@ -114,10 +139,18 @@ impl FromRequestParts<AppState> for AuthUser {
         let claims = decode_token(&state.jwt_secret, &token)
             .ok_or_else(|| ApiError::unauthorized("登录状态已失效，请重新登录"))?;
 
+        // token_version 校验：权限变更后旧 token 立即失效。
+        let current = repo::token_version(&state.db, &claims.sub).await?;
+        if current != Some(claims.ver) {
+            return Err(ApiError::unauthorized("权限已变更，请重新登录"));
+        }
+
         Ok(AuthUser {
             id: claims.sub,
             email: claims.email,
             name: claims.name,
+            role: Role::from_str(&claims.role),
+            permissions: claims.perms,
         })
     }
 }

@@ -53,7 +53,10 @@ function formatDate(value?: string | null) {
         <h1>控制台</h1>
         <p>欢迎回来，{{ auth.user?.display_name }}。这里是你的账户概览。</p>
       </div>
-      <ULink to="/account">管理账户 →</ULink>
+      <div class="console__links">
+        <ULink v-if="auth.can('admin:panel')" to="/admin">用户管理 →</ULink>
+        <ULink to="/account">管理账户 →</ULink>
+      </div>
     </div>
 
     <div class="console__grid">
@@ -128,6 +131,14 @@ function formatDate(value?: string | null) {
 
 .console__head p {
   margin-top: 4px;
+}
+
+.console__links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .console__grid {

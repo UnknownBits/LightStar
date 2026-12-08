@@ -147,7 +147,9 @@ async fn main() -> anyhow::Result<()> {
             "/notes/{id}",
             patch(api::update_note).delete(api::delete_note),
         )
-        .route("/stats", get(api::stats));
+        .route("/stats", get(api::stats))
+        .route("/admin/users", get(api::admin_users))
+        .route("/admin/users/{id}/role", patch(api::admin_set_role));
 
     let index = cfg.dist_dir.join("index.html");
     let static_files = ServeDir::new(&cfg.dist_dir).fallback(ServeFile::new(index.clone()));

@@ -7,9 +7,11 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::auth::{self, clear_session_headers, session_headers, AuthUser};
+use crate::db::{eq, json_patch};
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PasskeyRow, PasskeyView, PublicUser, SessionResponse};
 use crate::passkey::{self, StoredKey};
+use crate::permissions;
 use crate::repo;
 use crate::state::{AppState, FlowState};
 
@@ -69,11 +71,21 @@ async fn build_session(
     user: crate::models::UserRow,
 ) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
-    let token = auth::issue_token(&state.jwt_secret, &user.id, &user.email, &user.display_name)?;
-    Ok(SessionResponse {
-        token,
-        user: PublicUser::from_row(&user, passkeys),
-    })
+    let role = permissions::Role::from_str(&user.role);
+    let overrides = repo::permission_overrides(&state.db, &user.id).await?;
+    let perms = permissions::effective_permissions(role, &overrides);
+    let token = auth::issue_token(
+        &state.jwt_secret,
+        &user.id,
+        &user.email,
+        &user.display_name,
+        role.as_str(),
+        perms.clone(),
+        user.token_version,
+    )?;
+    let mut public = PublicUser::from_row(&user, passkeys);
+    public.permissions = perms;
+    Ok(SessionResponse { token, user: public })
 }
 
 // ---------------------------------------------------------------- 密码账户
@@ -158,9 +170,14 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
     let passkeys = repo::passkeys_for_user(&state.db, &user.id).await?;
     let (note_count, pinned) = repo::note_stats(&state.db, &user.id).await?;
+    let overrides = repo::permission_overrides(&state.db, &user.id).await?;
+    let perms = permissions::effective_permissions(user.role, &overrides);
+
+    let mut public = PublicUser::from_row(&row, passkeys.len());
+    public.permissions = perms;
 
     Ok(Json(json!({
-        "user": PublicUser::from_row(&row, passkeys.len()),
+        "user": public,
         "passkeys": passkeys.iter().map(PasskeyView::from).collect::<Vec<_>>(),
         "stats": {
             "notes": note_count,
@@ -514,6 +531,63 @@ pub async fn stats(State(state): State<AppState>, user: AuthUser) -> ApiResult<J
         "pinned": pinned,
         "passkeys": passkeys,
     })))
+}
+
+// ---------------------------------------------------------------- 管理接口（按权限保护）
+
+/// 列出所有用户（需 admin:panel 权限）。
+pub async fn admin_users(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_ADMIN_PANEL) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    let rows: Vec<Value> = state
+        .db
+        .select(
+            "app_users",
+            vec![("select".into(), "id,email,display_name,role,created_at,last_login_at".into())],
+        )
+        .await?;
+    Ok(Json(json!({ "users": rows })))
+}
+
+#[derive(Deserialize)]
+pub struct SetRoleRequest {
+    pub user_id: String,
+    pub role: String,
+}
+
+/// 设置用户角色（需 user:set_role 权限）。改完提升 token_version 使旧令牌立即失效。
+pub async fn admin_set_role(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<SetRoleRequest>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    let role = match req.role.as_str() {
+        "user" | "moderator" | "admin" => req.role.as_str(),
+        _ => return Err(ApiError::bad_request("角色必须是 user / moderator / admin")),
+    };
+    let target = repo::user_by_id(&state.db, &req.user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
+    state
+        .db
+        .update::<Value>(
+            "app_users",
+            vec![("id".into(), eq(&req.user_id))],
+            json_patch(vec![("role".into(), json!(role))]),
+        )
+        .await?;
+    // 若目标就是操作者本人，令牌里的旧角色需要立即失效。
+    if target.id == user.id {
+        repo::bump_token_version(&state.db, &target.id).await?;
+    }
+    Ok(Json(json!({ "ok": true, "role": role })))
 }
 
 pub async fn health() -> Json<Value> {

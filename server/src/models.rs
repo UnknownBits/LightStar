@@ -11,6 +11,14 @@ pub struct UserRow {
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_login_at: Option<String>,
+    #[serde(default = "default_role")]
+    pub role: String,
+    #[serde(default)]
+    pub token_version: i64,
+}
+
+fn default_role() -> String {
+    "user".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +58,8 @@ pub struct PublicUser {
     pub created_at: Option<String>,
     pub has_password: bool,
     pub passkey_count: usize,
+    pub role: String,
+    pub permissions: Vec<String>,
 }
 
 impl PublicUser {
@@ -61,6 +71,8 @@ impl PublicUser {
             created_at: row.created_at.clone(),
             has_password: row.password_hash.is_some(),
             passkey_count,
+            role: row.role.clone(),
+            permissions: Vec::new(),
         }
     }
 }

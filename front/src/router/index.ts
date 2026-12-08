@@ -36,6 +36,12 @@ const router = createRouter({
       meta: { title: '控制台', requiresAuth: true },
     },
     {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/views/AdminView.vue'),
+      meta: { title: '用户管理', requiresAuth: true, permission: 'admin:panel' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
       component: () => import('@/views/NotFoundView.vue'),
@@ -49,8 +55,14 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   // 刷新页面时等会话恢复完成再判断，避免误跳登录页。
   if (!auth.bootstrapped) await auth.bootstrap()
-  if (auth.isAuthenticated) return true
-  return { name: 'login', query: { redirect: to.fullPath } }
+  if (!auth.isAuthenticated) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  const permission = to.meta.permission
+  if (typeof permission === 'string' && !auth.can(permission)) {
+    return { name: 'console' }
+  }
+  return true
 })
 
 router.afterEach((to) => {

@@ -26,6 +26,8 @@ export interface PublicUser {
   created_at?: string | null
   has_password: boolean
   passkey_count: number
+  role: 'user' | 'moderator' | 'admin'
+  permissions: string[]
 }
 
 export interface SessionResponse {
@@ -121,6 +123,12 @@ export const api = {
     ),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
+  adminUsers: () => request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/admin/users'),
+  setUserRole: (userId: string, role: 'user' | 'moderator' | 'admin') =>
+    request<{ ok: boolean; role: string }>(`/admin/users/${encodeURIComponent(userId)}/role`, {
+      method: 'PATCH',
+      body: { user_id: userId, role },
+    }),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
