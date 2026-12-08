@@ -590,6 +590,32 @@ pub async fn admin_set_role(
     Ok(Json(json!({ "ok": true, "role": role })))
 }
 
+/// 删除用户及其全部关联数据（需 user:ban 权限，不能删除自己）。
+pub async fn admin_delete_user(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(user_id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if !user.can(permissions::PERMISSION_USER_BAN) {
+        return Err(ApiError::unauthorized("需要管理员权限"));
+    }
+    if user_id == user.id {
+        return Err(ApiError::bad_request("不能删除当前登录的账户"));
+    }
+    let target = repo::user_by_id(&state.db, &user_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
+
+    // 级联清理关联数据：通行密钥、权限覆盖、笔记。
+    state.db.delete("user_passkeys", vec![("user_id".into(), eq(&user_id))]).await?;
+    state.db.delete("user_permissions", vec![("user_id".into(), eq(&user_id))]).await?;
+    state.db.delete("user_notes", vec![("owner_id".into(), eq(&user_id))]).await?;
+    state.db.delete("app_users", vec![("id".into(), eq(&user_id))]).await?;
+
+    tracing::info!(user = %target.email, by = %user.id, "管理员删除了账户");
+    Ok(Json(json!({ "ok": true })))
+}
+
 #[derive(Deserialize)]
 pub struct UpdateUserRequest {
     pub display_name: Option<String>,

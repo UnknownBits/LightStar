@@ -19,6 +19,7 @@ const newEffect = ref<'allow' | 'deny'>('allow')
 const error = ref('')
 const notice = ref('')
 const loading = ref(false)
+const confirmingDelete = ref(false)
 
 const PERMISSION_OPTIONS = [
   'note:read',
@@ -62,6 +63,7 @@ function closeEditor() {
   editingId.value = ''
   overrides.value = []
   newPermission.value = ''
+  confirmingDelete.value = false
 }
 
 async function loadOverrides() {
@@ -111,6 +113,23 @@ async function saveProfile() {
     if (editing.value.id === auth.user?.id) await auth.loadMe()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '保存失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function deleteAccount() {
+  if (!editing.value || editing.value.id === auth.user?.id) return
+  confirmingDelete.value = false
+  error.value = ''
+  loading.value = true
+  try {
+    await api.deleteUser(editing.value.id)
+    notice.value = `已删除账户 ${editing.value.display_name}`
+    closeEditor()
+    await load()
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '删除失败'
   } finally {
     loading.value = false
   }
@@ -222,6 +241,16 @@ onMounted(() => {
         <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
         <section class="drawer__section">
+          <h3>账户详情</h3>
+          <dl class="info">
+            <div><dt>用户 ID</dt><dd>{{ editing.id }}</dd></div>
+            <div><dt>注册时间</dt><dd>{{ formatDate(editing.created_at) }}</dd></div>
+            <div><dt>最近登录</dt><dd>{{ formatDate(editing.last_login_at) }}</dd></div>
+            <div><dt>密码登录</dt><dd>{{ editing.has_password ? '已启用' : '未设置' }}</dd></div>
+          </dl>
+        </section>
+
+        <section class="drawer__section">
           <h3>基本资料</h3>
           <div class="field">
             <label for="edit-name">昵称</label>
@@ -239,7 +268,19 @@ onMounted(() => {
               <option value="admin">admin</option>
             </select>
           </div>
-          <UButton size="small" :disabled="!canManage || loading" @click="saveProfile">保存资料</UButton>
+          <div class="profile-actions">
+            <UButton size="small" :disabled="!canManage || loading" @click="saveProfile">保存资料</UButton>
+            <UButton
+              type="danger"
+              outline
+              size="small"
+              :disabled="!canManage || loading || editing.id === auth.user?.id"
+              :title="editing.id === auth.user?.id ? '不能删除当前账户' : '删除账户'"
+              @click="confirmingDelete = true"
+            >
+              删除账户
+            </UButton>
+          </div>
         </section>
 
         <section class="drawer__section">
@@ -266,15 +307,18 @@ onMounted(() => {
           </div>
         </section>
 
-        <section class="drawer__section">
-          <h3>账户详情</h3>
-          <dl class="info">
-            <div><dt>用户 ID</dt><dd>{{ editing.id }}</dd></div>
-            <div><dt>注册时间</dt><dd>{{ formatDate(editing.created_at) }}</dd></div>
-            <div><dt>最近登录</dt><dd>{{ formatDate(editing.last_login_at) }}</dd></div>
-            <div><dt>密码登录</dt><dd>{{ editing.has_password ? '已启用' : '未设置' }}</dd></div>
-          </dl>
-        </section>
+      </div>
+
+      <!-- 二次确认 -->
+      <div v-if="confirmingDelete" class="confirm-mask">
+        <div class="confirm" role="alertdialog" aria-label="确认删除">
+          <h3>删除账户</h3>
+          <p>确定要删除 <strong>{{ editing.display_name }}</strong> 吗？该用户的通行密钥、权限与笔记将被一并删除，且不可恢复。</p>
+          <div class="confirm__actions">
+            <UButton size="small" outline @click="confirmingDelete = false">取消</UButton>
+            <UButton type="danger" size="small" :disabled="loading" @click="deleteAccount">确认删除</UButton>
+          </div>
+        </div>
       </div>
     </aside>
   </div>
@@ -340,6 +384,26 @@ border-bottom: 1px solid var(--border);
 .drawer__body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .drawer__section { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .drawer__section h3 { font-size: 15px; margin-bottom: 12px; }
+
+.profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.confirm-mask {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center;
+background: rgba(0, 0, 0, .6);
+}
+.confirm {
+  width: min(360px, calc(100% - 32px));
+  padding: 20px;
+border: 1px solid var(--border);
+  border-radius: 14px;
+background: var(--surface-strong);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+.confirm h3 { font-size: 16px; margin-bottom: 8px; }
+.confirm p { font-size: 13px; line-height: 1.6; }
+.confirm strong { color: var(--text); }
+.confirm__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .field label { font-size: 13px; color: var(--text); font-weight: 600; }

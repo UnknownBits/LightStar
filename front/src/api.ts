@@ -129,6 +129,10 @@ export const api = {
       method: 'PATCH',
       body: { user_id: userId, role },
     }),
+  deleteUser: (userId: string) =>
+    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
   updateUser: (
     userId: string,
     payload: { display_name?: string; email?: string },
