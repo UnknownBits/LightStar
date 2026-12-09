@@ -638,8 +638,10 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .cell-date { white-space: nowrap; }
 
 .badge {
-  display: inline-block; padding: 2px 8px; border-radius: 999px;
+  display: inline-block; width: fit-content; justify-self: start;
+  padding: 2px 8px; border-radius: 999px;
   background: var(--accent-10); color: var(--accent); font-size: 12px;
+  white-space: nowrap;
 }
 .badge--moderator { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
 .badge--admin { color: #10b981; background: rgba(16, 185, 129, .12); }
