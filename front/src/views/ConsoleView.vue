@@ -320,13 +320,18 @@ onMounted(() => {
 
             <div class="overview-grid">
               <Card title="近期用户" icon="🕘">
+                <div class="recent-head">
+                  <span>用户</span>
+                  <span>注册时间</span>
+                  <span>角色</span>
+                </div>
                 <ul class="recent">
                   <li v-for="row in recentUsers" :key="row.id">
-                    <div>
+                    <div class="recent-user">
                       <strong>{{ row.display_name }}</strong>
                       <small :title="row.email">{{ row.email }}</small>
-                      <small>注册于 {{ formatDate(row.created_at) }}</small>
                     </div>
+                    <span class="recent-date">{{ formatDate(row.created_at) }}</span>
                     <span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span>
                   </li>
                 </ul>
@@ -600,14 +605,26 @@ onMounted(() => {
 .stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
 
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr); gap: 14px; margin-top: 16px; }
-.recent { display: flex; flex-direction: column; list-style: none; }
-.recent li {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 0; border-bottom: 1px solid var(--border);
+.recent-head, .recent li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(140px, 1fr) 70px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
 }
+.recent-head {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding-top: 0;
+}
+.recent { display: flex; flex-direction: column; list-style: none; }
 .recent li:last-child { border-bottom: 0; }
+.recent-user { min-width: 0; }
 .recent strong { display: block; color: var(--text); font-size: 13px; }
-.recent small { display: block; color: var(--text-muted); font-size: 11px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent small { display: block; color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-date { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .quick { display: flex; flex-direction: column; gap: 8px; }
 
 .user-card, .permission-card { width: 100%; }
@@ -681,6 +698,10 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 
 @media (max-width: 900px) {
   .overview-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .recent-head, .recent li { grid-template-columns: minmax(0, 1fr) 70px; }
+  .recent-head span:nth-child(2), .recent-date { display: none; }
 }
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }
