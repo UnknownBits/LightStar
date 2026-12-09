@@ -1,2 +1,5 @@
 # OpenCode 本地配置（含 API Key，禁止提交）
 opencode.json
+
+# WorkBuddy 本地记忆/配置
+.workbuddy/
