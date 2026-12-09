@@ -19,12 +19,6 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(user.value))
   const webAuthnAvailable = computed(() => webAuthnSupported())
-  const role = computed(() => user.value?.role ?? 'user')
-  const permissions = computed(() => user.value?.permissions ?? [])
-
-  function can(permission: string): boolean {
-    return permissions.value.includes(permission)
-  }
 
   function setToken(value: string) {
     token.value = value || ''
@@ -161,9 +155,6 @@ export const useAuthStore = defineStore('auth', () => {
     bootstrapped,
     isAuthenticated,
     webAuthnAvailable,
-    role,
-    permissions,
-    can,
     applySession,
     bootstrap,
     login,

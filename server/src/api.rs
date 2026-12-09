@@ -7,11 +7,10 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::auth::{self, clear_session_headers, session_headers, AuthUser};
-use crate::db::{eq, json_patch};
+use crate::db::eq;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PasskeyRow, PasskeyView, PublicUser, SessionResponse};
 use crate::passkey::{self, StoredKey};
-use crate::permissions;
 use crate::repo;
 use crate::state::{AppState, FlowState};
 
@@ -71,20 +70,13 @@ async fn build_session(
     user: crate::models::UserRow,
 ) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
-    let role = permissions::Role::from_str(&user.role);
-    let overrides = repo::permission_overrides(&state.db, &user.id).await?;
-    let perms = permissions::effective_permissions(role, &overrides);
     let token = auth::issue_token(
         &state.jwt_secret,
         &user.id,
         &user.email,
         &user.display_name,
-        role.as_str(),
-        perms.clone(),
-        user.token_version,
     )?;
-    let mut public = PublicUser::from_row(&user, passkeys);
-    public.permissions = perms;
+    let public = PublicUser::from_row(&user, passkeys);
     Ok(SessionResponse { token, user: public })
 }
 
@@ -170,11 +162,8 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
     let passkeys = repo::passkeys_for_user(&state.db, &user.id).await?;
     let (note_count, pinned) = repo::note_stats(&state.db, &user.id).await?;
-    let overrides = repo::permission_overrides(&state.db, &user.id).await?;
-    let perms = permissions::effective_permissions(user.role, &overrides);
 
-    let mut public = PublicUser::from_row(&row, passkeys.len());
-    public.permissions = perms;
+    let public = PublicUser::from_row(&row, passkeys.len());
 
     Ok(Json(json!({
         "user": public,
@@ -210,13 +199,12 @@ pub async fn delete_me(
     }
 
     state.db.delete("user_passkeys", vec![("user_id".into(), eq(&user.id))]).await?;
-    state.db.delete("user_permissions", vec![("user_id".into(), eq(&user.id))]).await?;
     state.db.delete("user_notes", vec![("owner_id".into(), eq(&user.id))]).await?;
     state.db.delete("app_users", vec![("id".into(), eq(&user.id))]).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
-/// 用户修改自己的资料（昵称 / 邮箱）。改邮箱会提升 token_version 使旧令牌失效。
+/// 用户修改自己的资料（昵称 / 邮箱）。
 pub async fn update_me(
     State(state): State<AppState>,
     user: AuthUser,
@@ -234,7 +222,6 @@ pub async fn update_me(
         }
         patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
     }
-    let mut email_changed = false;
     if let Some(email) = req.email {
         let email = normalize_email(&email)?;
         if email != target.email {
@@ -242,7 +229,6 @@ pub async fn update_me(
                 return Err(ApiError::conflict("该邮箱已被注册"));
             }
             patch.insert("email".into(), json!(email));
-            email_changed = true;
         }
     }
     if patch.is_empty() {
@@ -258,11 +244,6 @@ pub async fn update_me(
         )
         .await?;
 
-    // 只有邮箱变更才提升版本（旧 token 的 email claim 不能继续用作身份标识）。
-    // 昵称变更不需要踢下线：直接签发含新昵称的 token 给前端替换即可。
-    if email_changed {
-        repo::bump_token_version(&state.db, &user.id).await?;
-    }
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
@@ -616,88 +597,7 @@ pub async fn stats(State(state): State<AppState>, user: AuthUser) -> ApiResult<J
     })))
 }
 
-// ---------------------------------------------------------------- 管理接口（按权限保护）
-
-/// 列出所有用户（需 admin:panel 权限）。
-pub async fn admin_users(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_ADMIN_PANEL) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    let rows: Vec<Value> = state
-        .db
-        .select(
-            "app_users",
-            vec![("select".into(), "id,email,display_name,role,created_at,last_login_at".into())],
-        )
-        .await?;
-    Ok(Json(json!({ "users": rows })))
-}
-
-#[derive(Deserialize)]
-pub struct SetRoleRequest {
-    pub user_id: String,
-    pub role: String,
-}
-
-/// 设置用户角色（需 user:set_role 权限）。改完提升 token_version 使旧令牌立即失效。
-pub async fn admin_set_role(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Json(req): Json<SetRoleRequest>,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    let role = match req.role.as_str() {
-        "user" | "moderator" | "admin" => req.role.as_str(),
-        _ => return Err(ApiError::bad_request("角色必须是 user / moderator / admin")),
-    };
-    let target = repo::user_by_id(&state.db, &req.user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
-    state
-        .db
-        .update::<Value>(
-            "app_users",
-            vec![("id".into(), eq(&req.user_id))],
-            json_patch(vec![("role".into(), json!(role))]),
-        )
-        .await?;
-    // 若目标就是操作者本人，令牌里的旧角色需要立即失效。
-    if target.id == user.id {
-        repo::bump_token_version(&state.db, &target.id).await?;
-    }
-    Ok(Json(json!({ "ok": true, "role": role })))
-}
-
-/// 删除用户及其全部关联数据（需 user:ban 权限，不能删除自己）。
-pub async fn admin_delete_user(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(user_id): Path<String>,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_USER_BAN) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    if user_id == user.id {
-        return Err(ApiError::bad_request("不能删除当前登录的账户"));
-    }
-    let target = repo::user_by_id(&state.db, &user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
-
-    // 级联清理关联数据：通行密钥、权限覆盖、笔记。
-    state.db.delete("user_passkeys", vec![("user_id".into(), eq(&user_id))]).await?;
-    state.db.delete("user_permissions", vec![("user_id".into(), eq(&user_id))]).await?;
-    state.db.delete("user_notes", vec![("owner_id".into(), eq(&user_id))]).await?;
-    state.db.delete("app_users", vec![("id".into(), eq(&user_id))]).await?;
-
-    tracing::info!(user = %target.email, by = %user.id, "管理员删除了账户");
-    Ok(Json(json!({ "ok": true })))
-}
+// ---------------------------------------------------------------- 用户列表（登录即可查看）
 
 #[derive(Deserialize)]
 pub struct UpdateUserRequest {
@@ -705,154 +605,19 @@ pub struct UpdateUserRequest {
     pub email: Option<String>,
 }
 
-/// 修改用户资料（昵称 / 邮箱），需 user:set_role 权限。
-pub async fn admin_update_user(
+/// 列出所有用户（只读，任何已登录用户可访问）。
+pub async fn list_users(
     State(state): State<AppState>,
-    user: AuthUser,
-    Path(user_id): Path<String>,
-    Json(req): Json<UpdateUserRequest>,
+    _user: AuthUser,
 ) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    let target = repo::user_by_id(&state.db, &user_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("用户不存在"))?;
-
-    let mut patch = serde_json::Map::new();
-
-    if let Some(name) = req.display_name {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(ApiError::bad_request("昵称不能为空"));
-        }
-        patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
-    }
-
-    if let Some(email) = req.email {
-        let email = normalize_email(&email)?;
-        if email != target.email {
-            if repo::user_by_email(&state.db, &email).await?.is_some() {
-                return Err(ApiError::conflict("该邮箱已被注册"));
-            }
-            patch.insert("email".into(), json!(email));
-        }
-    }
-
-    if patch.is_empty() {
-        return Err(ApiError::bad_request("没有需要更新的字段"));
-    }
-
-    let updated: Vec<Value> = state
+    let rows: Vec<Value> = state
         .db
-        .update(
+        .select(
             "app_users",
-            vec![("id".into(), eq(&user_id))],
-            Value::Object(patch),
+            vec![("select".into(), "id,email,display_name,created_at,last_login_at".into())],
         )
         .await?;
-    // JWT 里带了 email/name，目标不是自己时提升版本让新资料立即生效。
-    if user_id != user.id {
-        repo::bump_token_version(&state.db, &user_id).await?;
-    }
-    Ok(Json(json!({ "ok": true, "user": updated.into_iter().next() })))
-}
-
-/// 列出指定用户的个人权限覆盖（需 admin:panel）。
-pub async fn admin_user_permissions(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(user_id): Path<String>,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_ADMIN_PANEL) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    let rows = repo::permission_overrides(&state.db, &user_id).await?;
-    let values: Vec<Value> = rows
-        .iter()
-        .map(|o| {
-            json!({
-                "permission": o.permission,
-                "effect": match o.effect {
-                    permissions::OverrideEffect::Allow => "allow",
-                    permissions::OverrideEffect::Deny => "deny",
-                },
-            })
-        })
-        .collect();
-    Ok(Json(json!({ "permissions": values })))
-}
-
-#[derive(Deserialize)]
-pub struct SetPermissionRequest {
-    pub permission: String,
-    pub effect: String,
-}
-
-/// 设置个人权限覆盖（需 user:set_role）。变更目标后提升其 token_version 使权限立即生效。
-pub async fn admin_set_permission(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(user_id): Path<String>,
-    Json(req): Json<SetPermissionRequest>,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    if req.permission.len() > 100 || req.permission.is_empty() {
-        return Err(ApiError::bad_request("权限标识不合法"));
-    }
-    let effect = match req.effect.as_str() {
-        "allow" | "deny" => req.effect.as_str(),
-        _ => return Err(ApiError::bad_request("effect 必须是 allow 或 deny")),
-    };
-    // 主键是 (user_id, permission)，先删再插实现 upsert。
-    state
-        .db
-        .delete(
-            "user_permissions",
-            vec![("user_id".into(), eq(&user_id)), ("permission".into(), eq(&req.permission))],
-        )
-        .await?;
-    state
-        .db
-        .insert::<Value>(
-            "user_permissions",
-            json!([{
-                "user_id": user_id,
-                "permission": req.permission,
-                "effect": effect,
-            }]),
-        )
-        .await?;
-    // 目标不是操作者本人时，提升其 token_version 让新权限立即生效。
-    // 改自己时不能提升，否则会把自己的会话踢下线；前端会主动 loadMe() 刷新。
-    if user_id != user.id {
-        repo::bump_token_version(&state.db, &user_id).await?;
-    }
-    Ok(Json(json!({ "ok": true })))
-}
-
-/// 删除个人权限覆盖（需 user:set_role）。
-pub async fn admin_delete_permission(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path((user_id, permission)): Path<(String, String)>,
-) -> ApiResult<Json<Value>> {
-    if !user.can(permissions::PERMISSION_USER_SET_ROLE) {
-        return Err(ApiError::unauthorized("需要管理员权限"));
-    }
-    state
-        .db
-        .delete(
-            "user_permissions",
-            vec![("user_id".into(), eq(&user_id)), ("permission".into(), eq(&permission))],
-        )
-        .await?;
-    if user_id != user.id {
-        repo::bump_token_version(&state.db, &user_id).await?;
-    }
-    Ok(Json(json!({ "ok": true })))
+    Ok(Json(json!({ "users": rows })))
 }
 
 pub async fn health() -> Json<Value> {

@@ -16,7 +16,7 @@ const isConsole = computed(() => route.name === 'console')
     <menu-item v-if="!auth.isAuthenticated" link="/login">登录</menu-item>
     <menu-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</menu-item>
     <menu-item v-if="auth.isAuthenticated" link="/account">账户</menu-item>
-    <menu-item v-if="auth.isAuthenticated && auth.can('admin:panel')" link="/console" variant="pill">控制台</menu-item>
+    <menu-item v-if="auth.isAuthenticated" link="/console" variant="pill">控制台</menu-item>
   </Bar>
 
   <main class="layout__content" :class="{ 'layout__content--flush': isConsole }">

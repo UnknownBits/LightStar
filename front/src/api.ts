@@ -26,8 +26,6 @@ export interface PublicUser {
   created_at?: string | null
   has_password: boolean
   passkey_count: number
-  role: 'user' | 'moderator' | 'admin'
-  permissions: string[]
 }
 
 export interface SessionResponse {
@@ -130,41 +128,8 @@ export const api = {
     ),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
-  adminUsers: () => request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/admin/users'),
-  setUserRole: (userId: string, role: 'user' | 'moderator' | 'admin') =>
-    request<{ ok: boolean; role: string }>(`/admin/users/${encodeURIComponent(userId)}/role`, {
-      method: 'PATCH',
-      body: { user_id: userId, role },
-    }),
-  deleteUser: (userId: string) =>
-    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}`, {
-      method: 'DELETE',
-    }),
-  updateUser: (
-    userId: string,
-    payload: { display_name?: string; email?: string },
-  ) =>
-    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}`, {
-      method: 'PATCH',
-      body: payload,
-    }),
-  userPermissions: (userId: string) =>
-    request<{ permissions: Array<{ permission: string; effect: 'allow' | 'deny' }> }>(
-      `/admin/users/${encodeURIComponent(userId)}/permissions`,
-    ),
-  setUserPermission: (
-    userId: string,
-    payload: { permission: string; effect: 'allow' | 'deny' },
-  ) =>
-    request<{ ok: boolean }>(`/admin/users/${encodeURIComponent(userId)}/permissions`, {
-      method: 'POST',
-      body: payload,
-    }),
-  deleteUserPermission: (userId: string, permission: string) =>
-    request<{ ok: boolean }>(
-      `/admin/users/${encodeURIComponent(userId)}/permissions/${encodeURIComponent(permission)}`,
-      { method: 'DELETE' },
-    ),
+  listUsers: () =>
+    request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/users'),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),

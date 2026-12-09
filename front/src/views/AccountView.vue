@@ -132,7 +132,7 @@ openProfile()
         </button>
         <div class="settings__nav-extra">
           <ULink to="/">返回首页</ULink>
-          <ULink v-if="auth.can('admin:panel')" to="/console">管理控制台</ULink>
+          <ULink to="/console">管理控制台</ULink>
         </div>
       </nav>
 
