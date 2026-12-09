@@ -234,6 +234,7 @@ pub async fn update_me(
         }
         patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
     }
+    let mut email_changed = false;
     if let Some(email) = req.email {
         let email = normalize_email(&email)?;
         if email != target.email {
@@ -241,6 +242,7 @@ pub async fn update_me(
                 return Err(ApiError::conflict("该邮箱已被注册"));
             }
             patch.insert("email".into(), json!(email));
+            email_changed = true;
         }
     }
     if patch.is_empty() {
@@ -255,9 +257,17 @@ pub async fn update_me(
             Value::Object(patch),
         )
         .await?;
-    // 自己改了邮箱/昵称后提升版本，前端会用新令牌刷新会话。
-    repo::bump_token_version(&state.db, &user.id).await?;
-    Ok(Json(json!({ "ok": true })))
+
+    // 只有邮箱变更才提升版本（旧 token 的 email claim 不能继续用作身份标识）。
+    // 昵称变更不需要踢下线：直接签发含新昵称的 token 给前端替换即可。
+    if email_changed {
+        repo::bump_token_version(&state.db, &user.id).await?;
+    }
+    let fresh = repo::user_by_id(&state.db, &user.id)
+        .await?
+        .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
+    let session = build_session(&state, fresh).await?;
+    Ok(Json(json!({ "ok": true, "token": session.token, "user": session.user })))
 }
 
 // ---------------------------------------------------------------- 通行密钥

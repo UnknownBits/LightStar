@@ -49,7 +49,11 @@ async function saveProfile() {
   notice.value = ''
   saving.value = true
   try {
-    await api.updateMe({ display_name: profile.name.trim(), email: profile.email.trim() })
+    const session = await api.updateMe({
+      display_name: profile.name.trim(),
+      email: profile.email.trim(),
+    })
+    auth.applySession(session)
     await auth.loadMe()
     notice.value = '资料已保存'
   } catch (err) {
