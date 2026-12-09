@@ -40,7 +40,7 @@ const overviewCards = computed(() => [
   { label: '总用户数', value: users.value.length, tone: 'accent', icon: 'users' },
   { label: '近 7 天注册', value: users.value.filter((u) => isRecent(u.created_at)).length, tone: 'success', icon: 'star' },
   { label: '有密码账户', value: users.value.filter((u) => u.has_password).length, tone: 'info', icon: 'key' },
-  { label: '通行密钥账户', value: users.value.filter((u) => !u.has_password).length, tone: 'warning', icon: 'shield' },
+  { label: '通行密钥账户', value: users.value.filter((u) => u.passkey_count > 0).length, tone: 'warning', icon: 'shield' },
 ])
 
 function formatDate(value?: string | null) {
