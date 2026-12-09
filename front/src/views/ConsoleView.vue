@@ -325,6 +325,7 @@ onMounted(() => {
                     <div>
                       <strong>{{ row.display_name }}</strong>
                       <small :title="row.email">{{ row.email }}</small>
+                      <small>注册于 {{ formatDate(row.created_at) }}</small>
                     </div>
                     <span class="badge" :class="`badge--${row.role}`">{{ row.role }}</span>
                   </li>
