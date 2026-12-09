@@ -410,7 +410,6 @@ onMounted(() => {
               <div><dt>用户 ID</dt><dd>{{ editing.id }}</dd></div>
               <div><dt>注册时间</dt><dd>{{ formatDate(editing.created_at) }}</dd></div>
               <div><dt>最近登录</dt><dd>{{ formatDate(editing.last_login_at) }}</dd></div>
-              <div><dt>密码登录</dt><dd>{{ editing.has_password ? '已启用' : '未设置' }}</dd></div>
             </dl>
           </section>
 
@@ -508,7 +507,7 @@ onMounted(() => {
 }
 .console-shell.is-collapsed .sidebar { flex-basis: 72px; width: 72px; }
 
-.sidebar__nav { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
+.sidebar__nav { flex: 1; display: flex; flex-direction: column; gap: 18px;}
 .sidebar__group-title {
   padding: 0 10px 6px;
   color: var(--text-muted);

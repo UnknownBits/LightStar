@@ -3,3 +3,6 @@ opencode.json
 
 # WorkBuddy 本地记忆/配置
 .workbuddy/
+
+# IDE 本地配置
+.idea/
