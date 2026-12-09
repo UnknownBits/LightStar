@@ -228,11 +228,6 @@ onMounted(() => {
     <template v-else>
       <div class="console-shell" :class="{ 'is-collapsed': sidebarCollapsed }">
         <aside class="sidebar">
-          <div class="sidebar__brand">
-            <span class="sidebar__logo">L</span>
-            <span v-if="!sidebarCollapsed" class="sidebar__brand-text">LightStar <small>管理后台</small></span>
-          </div>
-
           <nav class="sidebar__nav">
             <div v-for="group in navGroups" :key="group.title" class="sidebar__group">
               <div v-if="!sidebarCollapsed" class="sidebar__group-title">{{ group.title }}</div>
@@ -265,11 +260,17 @@ onMounted(() => {
 
           <div class="sidebar__footer">
             <template v-if="!sidebarCollapsed">
+              <div class="sidebar__profile">
+                <span class="sidebar__avatar">{{ (auth.user?.display_name ?? 'A').slice(0, 1).toUpperCase() }}</span>
+                <div>
+                  <strong>{{ auth.user?.display_name }}</strong>
+                  <small>Admin</small>
+                </div>
+              </div>
               <ULink to="/account">我的账户</ULink>
               <ULink to="/">返回首页</ULink>
-              <small>LightStar Admin</small>
             </template>
-            <span v-else title="LightStar Admin">LS</span>
+            <span v-else class="sidebar__avatar" title="管理员">A</span>
           </div>
         </aside>
 
@@ -489,47 +490,23 @@ onMounted(() => {
 <style scoped>
 .console-root { width: 100%; }
 
-.console-shell { display: flex; align-items: stretch; gap: 20px; }
+.console-shell { display: flex; align-items: stretch; }
 
 .sidebar {
   position: sticky;
   top: 64px;
-  flex: 0 0 224px;
-  width: 224px;
+  flex: 0 0 240px;
+  width: 240px;
   height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
+  border-right: 1px solid var(--border);
+  background: var(--sidebar-bg, var(--surface));
   overflow-y: auto;
   transition: width 0.2s ease, flex-basis 0.2s ease;
 }
-.console-shell.is-collapsed .sidebar { flex-basis: 68px; width: 68px; }
-
-.sidebar__brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.sidebar__logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
-}
-.sidebar__brand-text { display: flex; flex-direction: column; font-weight: 700; font-size: 14px; color: var(--text); }
-.sidebar__brand-text small { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.console-shell.is-collapsed .sidebar { flex-basis: 72px; width: 72px; }
 
 .sidebar__nav { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
 .sidebar__group-title {
@@ -570,7 +547,31 @@ onMounted(() => {
 .sidebar__footer small { color: var(--text-muted); font-size: 11px; }
 .console-shell.is-collapsed .sidebar__footer { align-items: center; }
 
-.console-main { flex: 1; min-width: 0; padding-bottom: 24px; }
+.sidebar__profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  background: #10b981;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.sidebar__profile strong { display: block; color: var(--text); font-size: 13px; }
+.sidebar__profile small { display: block; color: var(--text-muted); font-size: 11px; }
+
+.console-main { flex: 1; min-width: 0; padding: 24px 28px 40px; }
 .console__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .console__head h1 { font-size: 26px; }
 .console__head p { margin-top: 4px; }
@@ -683,7 +684,7 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 }
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }
-  .sidebar__brand-text, .sidebar__group-title, .sidebar__label, .sidebar__footer { display: none; }
+  .sidebar__group-title, .sidebar__label, .sidebar__footer { display: none; }
   .sidebar__item { justify-content: center; }
   .console__actions .u-link { display: none; }
 }

@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { computed } from 'vue'
+import { RouterView, useRoute } from 'vue-router'
 import MenuItem from '@/components/Menu-item.vue'
 import Bar from '@/components/Bar.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+const route = useRoute()
+const isConsole = computed(() => route.name === 'console')
 </script>
 
 <template>
@@ -16,7 +19,7 @@ const auth = useAuthStore()
     <menu-item v-if="auth.isAuthenticated && auth.can('admin:panel')" link="/console" variant="pill">控制台</menu-item>
   </Bar>
 
-  <main class="layout__content">
+  <main class="layout__content" :class="{ 'layout__content--flush': isConsole }">
     <RouterView />
   </main>
 
@@ -34,6 +37,13 @@ const auth = useAuthStore()
   width: min(1120px, 100%);
   margin: 0 auto;
   padding: 28px 16px 48px;
+}
+
+/* 控制台需要贴左的侧边栏，去掉外层宽度与内边距限制 */
+.layout__content--flush {
+  width: 100%;
+  max-width: none;
+  padding: 0;
 }
 
 .footer {
