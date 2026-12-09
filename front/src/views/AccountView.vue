@@ -1,44 +1,97 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
-import { ApiError } from '@/api'
+import { ApiError, api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { describeWebAuthnError } from '@/utils/webauthn'
 
+type Section = 'profile' | 'password' | 'passkey' | 'appearance'
+
 const auth = useAuthStore()
 const router = useRouter()
+const section = ref<Section>('profile')
 const notice = ref('')
+const error = ref('')
+const saving = ref(false)
+const showDeleteConfirm = ref(false)
+const deletePassword = ref('')
+const deleting = ref(false)
 
-const cards = computed(() => [
-  { key: 'passkeys', label: '通行密钥', value: String(auth.stats.passkeys), detail: '已绑定的登录密钥', tone: 'success', icon: 'key' },
-  { key: 'notes', label: '笔记总数', value: String(auth.stats.notes), detail: '云端记录的笔记', tone: 'info', icon: 'note' },
-  { key: 'pinned', label: '置顶笔记', value: String(auth.stats.pinned), detail: '已标记为置顶', tone: 'warning', icon: 'pin' },
+const profile = reactive({ name: '', email: '' })
+
+const navItems: Array<{ key: Section; label: string }> = [
+  { key: 'profile', label: '简介' },
+  { key: 'password', label: '密码' },
+  { key: 'passkey', label: '双因素认证' },
+  { key: 'appearance', label: '外观' },
+]
+
+const stats = computed(() => [
+  { label: '通行密钥', value: String(auth.stats.passkeys), detail: '已绑定的登录密钥', icon: 'key' },
+  { label: '笔记总数', value: String(auth.stats.notes), detail: '云端记录的笔记', icon: 'note' },
+  { label: '置顶笔记', value: String(auth.stats.pinned), detail: '已标记为置顶', icon: 'pin' },
 ])
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
 }
 
+function openProfile() {
+  profile.name = auth.user?.display_name ?? ''
+  profile.email = auth.user?.email ?? ''
+}
+
+async function saveProfile() {
+  error.value = ''
+  notice.value = ''
+  saving.value = true
+  try {
+    await api.updateMe({ display_name: profile.name.trim(), email: profile.email.trim() })
+    await auth.loadMe()
+    notice.value = '资料已保存'
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '保存失败'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteAccount() {
+  error.value = ''
+  deleting.value = true
+  try {
+    await api.deleteMe(deletePassword.value)
+    await auth.logout()
+    router.replace('/')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '删除失败'
+  } finally {
+    deleting.value = false
+  }
+}
+
 async function addPasskey() {
   notice.value = ''
+  error.value = ''
   try {
     await auth.addPasskey('我的通行密钥')
     notice.value = '通行密钥已添加'
   } catch (err) {
-    notice.value = describeWebAuthnError(err)
+    error.value = describeWebAuthnError(err)
   }
 }
 
 async function removePasskey(id: string) {
   notice.value = ''
+  error.value = ''
   try {
     await auth.removePasskey(id)
     notice.value = '通行密钥已删除'
   } catch (err) {
-    notice.value = err instanceof ApiError ? err.message : '删除失败，请重试'
+    error.value = err instanceof ApiError ? err.message : '删除失败，请重试'
   }
 }
 
@@ -46,218 +99,273 @@ async function logout() {
   await auth.logout()
   router.replace('/')
 }
+
+openProfile()
 </script>
 
 <template>
-  <div class="account">
+  <div class="settings">
+    <div class="settings__head">
+      <h1>设置</h1>
+      <p>管理您的个人资料和账户设置</p>
+    </div>
+
     <Card v-if="!auth.isAuthenticated" title="尚未登录" icon="🔒">
       <p>请先登录后再管理账户与通行密钥。</p>
-      <template #footer>
-        <p><ULink to="/login">前往登录</ULink></p>
-      </template>
+      <template #footer><p><ULink to="/login">前往登录</ULink></p></template>
     </Card>
 
-    <template v-else>
-      <div class="stats">
-        <Card v-for="card in cards" :key="card.key" class="stat">
-          <template #head>
-            <span class="stat__icon" :class="`stat__icon--${card.tone}`" aria-hidden="true">
-              <svg v-if="card.icon === 'key'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                <circle cx="8" cy="8" r="4"/>
-                <path d="m11 11 9 9M17 17l2-2M19 19l2-2"/>
-              </svg>
-              <svg v-else-if="card.icon === 'note'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                <path d="M6 3h9l4 4v14H6z"/>
-                <path d="M14 3v5h5M9 13h7M9 17h5"/>
-              </svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                <path d="M9 3h6l-1 6 4 3v2H6v-2l4-3z"/>
-                <path d="m12 14 2 7"/>
-              </svg>
-            </span>
-            <span class="stat__label">{{ card.label }}</span>
-          </template>
-          <div class="stat__value">{{ card.value }}</div>
-          <p class="stat__detail">{{ card.detail }}</p>
-        </Card>
-      </div>
+    <div v-else class="settings__layout">
+      <nav class="settings__nav" aria-label="设置导航">
+        <button
+          v-for="item in navItems"
+          :key="item.key"
+          class="settings__nav-item"
+          :class="{ active: section === item.key }"
+          @click="section = item.key"
+        >
+          {{ item.label }}
+        </button>
+        <div class="settings__nav-extra">
+          <ULink to="/">返回首页</ULink>
+          <ULink v-if="auth.can('admin:panel')" to="/console">管理控制台</ULink>
+        </div>
+      </nav>
 
-      <Card title="账户信息" icon="👤">
-        <dl class="profile">
-          <div>
-            <dt>邮箱</dt>
-            <dd>{{ auth.user?.email }}</dd>
-          </div>
-          <div>
-            <dt>昵称</dt>
-            <dd>{{ auth.user?.display_name }}</dd>
-          </div>
-          <div>
-            <dt>注册时间</dt>
-            <dd>{{ formatDate(auth.user?.created_at) }}</dd>
-          </div>
-          <div>
-            <dt>登录方式</dt>
-            <dd>{{ auth.user?.has_password ? '密码' : '通行密钥' }} · {{ auth.passkeys.length }} 枚密钥</dd>
-          </div>
-        </dl>
-      </Card>
+      <div class="settings__content">
+        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
-      <Card title="通行密钥" icon="🔐">
-        <p class="intro">通行密钥可以替代密码登录，私钥保存在你的设备中。</p>
+        <!-- 简介 -->
+        <template v-if="section === 'profile'">
+          <section class="panel">
+            <h2>个人资料信息</h2>
+            <p class="panel__desc">更新您的姓名和电子邮件地址</p>
 
-        <ul v-if="auth.passkeys.length" class="passkeys">
-          <li v-for="key in auth.passkeys" :key="key.id">
-            <div>
-              <strong>{{ key.label }}</strong>
-              <small>创建于 {{ formatDate(key.created_at) }} · 使用次数 {{ key.sign_count }}</small>
+            <div class="field">
+              <label for="profile-name">名称</label>
+              <input id="profile-name" v-model="profile.name" type="text" maxlength="32">
             </div>
-            <UButton
-              type="danger"
-              outline
-              size="small"
-              :disabled="auth.busy"
-              @click="removePasskey(key.id)"
-            >
-              删除
-            </UButton>
-          </li>
-        </ul>
-        <p v-else class="intro">尚未添加通行密钥。</p>
+            <div class="field">
+              <label for="profile-email">电子邮件地址</label>
+              <input id="profile-email" v-model="profile.email" type="email">
+            </div>
+            <div class="panel__actions">
+              <UButton size="small" :disabled="saving || !profile.name.trim() || !profile.email.trim()" @click="saveProfile">
+                {{ saving ? '保存中…' : '保存' }}
+              </UButton>
+            </div>
+          </section>
 
-        <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+          <section class="panel panel--danger">
+            <h2>删除账户</h2>
+            <p class="panel__desc">删除您的账户及其所有资源</p>
+            <div class="danger-box">
+              <strong>警告</strong>
+              <p>请谨慎操作，此事无法撤销。您的笔记、通行密钥和权限记录将被一并删除。</p>
+              <UButton type="danger" size="small" @click="showDeleteConfirm = true">删除账户</UButton>
+            </div>
+          </section>
 
-        <template #footer>
-          <div class="actions">
-            <UButton
-              v-if="auth.webAuthnAvailable"
-              type="primary"
-              size="small"
-              :disabled="auth.busy"
-              @click="addPasskey"
-            >
-              添加通行密钥
-            </UButton>
-            <UButton outline size="small" :disabled="auth.busy" @click="logout">
-              退出登录
-            </UButton>
+          <div v-if="showDeleteConfirm" class="confirm-mask" @click.self="showDeleteConfirm = false">
+            <div class="confirm" role="alertdialog" aria-label="确认删除账户">
+              <h3>确认删除账户</h3>
+              <p>请输入当前密码以确认删除。此操作不可撤销。</p>
+              <input v-model="deletePassword" type="password" placeholder="当前密码" aria-label="当前密码">
+              <div class="confirm__actions">
+                <UButton size="small" outline @click="showDeleteConfirm = false">取消</UButton>
+                <UButton type="danger" size="small" :disabled="deleting || !deletePassword" @click="deleteAccount">确认删除</UButton>
+              </div>
+            </div>
           </div>
         </template>
-      </Card>
 
-      <p v-if="auth.can('admin:panel')" class="admin-link">
-        <ULink to="/console">前往管理控制台 →</ULink>
-      </p>
-    </template>
+        <!-- 密码 -->
+        <template v-else-if="section === 'password'">
+          <section class="panel">
+            <h2>密码</h2>
+            <p class="panel__desc">当前账户的密码登录状态</p>
+            <div class="info-row">
+              <span>登录方式</span>
+              <strong>{{ auth.user?.has_password ? '邮箱 + 密码' : '通行密钥' }}</strong>
+            </div>
+            <div class="info-row">
+              <span>注册时间</span>
+              <strong>{{ formatDate(auth.user?.created_at) }}</strong>
+            </div>
+            <p class="hint">如需重置密码，请联系管理员。</p>
+          </section>
+        </template>
+
+        <!-- 双因素认证 -->
+        <template v-else-if="section === 'passkey'">
+          <section class="panel">
+            <h2>双因素认证 · 通行密钥</h2>
+            <p class="panel__desc">通行密钥可以替代密码登录，私钥保存在您的设备中</p>
+
+            <ul v-if="auth.passkeys.length" class="passkeys">
+              <li v-for="key in auth.passkeys" :key="key.id">
+                <div>
+                  <strong>{{ key.label }}</strong>
+                  <small>创建于 {{ formatDate(key.created_at) }} · 使用次数 {{ key.sign_count }}</small>
+                </div>
+                <UButton type="danger" outline size="small" :disabled="auth.busy" @click="removePasskey(key.id)">删除</UButton>
+              </li>
+            </ul>
+            <p v-else class="hint">尚未添加通行密钥。</p>
+
+            <div class="panel__actions">
+              <UButton v-if="auth.webAuthnAvailable" size="small" :disabled="auth.busy" @click="addPasskey">添加通行密钥</UButton>
+              <UButton outline size="small" :disabled="auth.busy" @click="logout">退出登录</UButton>
+            </div>
+          </section>
+        </template>
+
+        <!-- 外观 -->
+        <template v-else>
+          <section class="panel">
+            <h2>外观</h2>
+            <p class="panel__desc">界面主题会跟随系统偏好自动切换</p>
+            <div class="info-row">
+              <span>当前主题</span>
+              <strong>跟随系统（浅色 / 深色）</strong>
+            </div>
+            <p class="hint">修改系统主题偏好后，页面会自动更新。</p>
+          </section>
+        </template>
+
+        <!-- 统计 -->
+        <div class="stats">
+          <div v-for="item in stats" :key="item.label" class="stat">
+            <span class="stat__label">{{ item.label }}</span>
+            <strong class="stat__value">{{ item.value }}</strong>
+            <small>{{ item.detail }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.account {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  max-width: 960px;
-  margin: 0 auto;
-}
+.settings { max-width: 1040px; margin: 0 auto; }
+.settings__head { margin-bottom: 22px; }
+.settings__head h1 { font-size: 28px; }
+.settings__head p { margin-top: 4px; }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-}
+.settings__layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
 
-.stat__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-}
-
-.stat__icon svg { width: 20px; height: 20px; }
-.stat__icon--success { color: #10b981; background: rgba(16, 185, 129, .12); }
-.stat__icon--info { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
-.stat__icon--warning { color: #f59e0b; background: rgba(245, 158, 11, .12); }
-
-.stat__label { color: var(--text); font-size: 14px; font-weight: 600; }
-.stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
-.stat__detail { font-size: 12px; }
-
-.profile {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-}
-
-.profile div {
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--accent-10);
-}
-
-.profile dt {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.profile dd {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.intro {
-  font-size: 13px;
-}
-
-.passkeys {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  list-style: none;
-}
-
-.passkeys li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
+.settings__nav {
+  position: sticky; top: 88px;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
+  background: var(--surface);
 }
-
-.passkeys strong {
-  display: block;
-  color: var(--text);
-  font-size: 14px;
-}
-
-.passkeys small {
+.settings__nav-item {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text-muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.settings__nav-item:hover { background: var(--accent-10); color: var(--accent); }
+.settings__nav-item.active { background: var(--accent-10); color: var(--accent); font-weight: 600; }
+.settings__nav-extra {
+  display: flex; flex-direction: column; gap: 8px;
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border);
   font-size: 12px;
 }
 
-.notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
+.settings__content { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+.panel {
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.panel h2 { font-size: 18px; }
+.panel__desc { margin-top: 4px; margin-bottom: 18px; font-size: 13px; }
+.panel__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field label { font-size: 13px; font-weight: 600; color: var(--text); }
+.field input {
+  width: 100%; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-strong); color: var(--text); font: inherit; font-size: 14px;
+}
+.field input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-10); }
+
+.danger-box {
+  padding: 16px;
+  border: 1px solid rgba(239, 68, 68, .35);
+  border-radius: 12px;
+  background: rgba(239, 68, 68, .08);
+}
+.danger-box strong { color: #ef4444; font-size: 14px; }
+.danger-box p { margin: 6px 0 14px; font-size: 13px; }
+
+.confirm-mask {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .6);
+}
+.confirm {
+  width: min(380px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-strong);
+}
+.confirm h3 { font-size: 16px; margin-bottom: 8px; }
+.confirm p { font-size: 13px; line-height: 1.6; }
+.confirm input {
+  width: 100%; margin-top: 14px; padding: 9px 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
+}
+.confirm__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+.passkeys { display: flex; flex-direction: column; gap: 8px; list-style: none; }
+.passkeys li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+}
+.passkeys strong { display: block; color: var(--text); font-size: 13px; }
+.passkeys small { color: var(--text-muted); font-size: 11px; }
+
+.info-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.info-row span { color: var(--text-muted); }
+.info-row strong { color: var(--text); }
+.hint { margin-top: 14px; font-size: 12px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.stat {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 14px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface);
+}
+.stat__label { color: var(--text-muted); font-size: 12px; }
+.stat__value { color: var(--text); font-size: 24px; font-weight: 700; }
+.stat small { color: var(--text-muted); font-size: 11px; }
+
+.alert, .notice {
+  padding: 10px 14px; border-radius: 10px;
+  background: var(--accent-10); color: var(--accent); font-size: 13px;
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.admin-link {
-  text-align: center;
-  font-size: 13px;
+@media (max-width: 760px) {
+  .settings__layout { grid-template-columns: 1fr; }
+  .settings__nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings__nav-extra { flex-direction: row; width: 100%; margin-top: 0; padding-top: 8px; }
 }
 </style>

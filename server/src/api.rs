@@ -187,6 +187,79 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
     })))
 }
 
+/// 用户删除自己的账户及全部关联数据。需要密码验证。
+#[derive(Deserialize)]
+pub struct DeleteMeRequest {
+    pub password: String,
+}
+
+pub async fn delete_me(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<DeleteMeRequest>,
+) -> ApiResult<Json<Value>> {
+    let target = repo::user_by_id(&state.db, &user.id)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
+    let hash = target
+        .password_hash
+        .as_deref()
+        .ok_or_else(|| ApiError::bad_request("该账户未设置密码，无法验证删除"))?;
+    if !auth::verify_password(hash, &req.password) {
+        return Err(ApiError::unauthorized("密码不正确"));
+    }
+
+    state.db.delete("user_passkeys", vec![("user_id".into(), eq(&user.id))]).await?;
+    state.db.delete("user_permissions", vec![("user_id".into(), eq(&user.id))]).await?;
+    state.db.delete("user_notes", vec![("owner_id".into(), eq(&user.id))]).await?;
+    state.db.delete("app_users", vec![("id".into(), eq(&user.id))]).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// 用户修改自己的资料（昵称 / 邮箱）。改邮箱会提升 token_version 使旧令牌失效。
+pub async fn update_me(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(req): Json<UpdateUserRequest>,
+) -> ApiResult<Json<Value>> {
+    let target = repo::user_by_id(&state.db, &user.id)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
+
+    let mut patch = serde_json::Map::new();
+    if let Some(name) = req.display_name {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ApiError::bad_request("昵称不能为空"));
+        }
+        patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
+    }
+    if let Some(email) = req.email {
+        let email = normalize_email(&email)?;
+        if email != target.email {
+            if repo::user_by_email(&state.db, &email).await?.is_some() {
+                return Err(ApiError::conflict("该邮箱已被注册"));
+            }
+            patch.insert("email".into(), json!(email));
+        }
+    }
+    if patch.is_empty() {
+        return Err(ApiError::bad_request("没有需要更新的字段"));
+    }
+
+    state
+        .db
+        .update::<Value>(
+            "app_users",
+            vec![("id".into(), eq(&user.id))],
+            Value::Object(patch),
+        )
+        .await?;
+    // 自己改了邮箱/昵称后提升版本，前端会用新令牌刷新会话。
+    repo::bump_token_version(&state.db, &user.id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 // ---------------------------------------------------------------- 通行密钥
 
 pub async fn passkey_register_begin(

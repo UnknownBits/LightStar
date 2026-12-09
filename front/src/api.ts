@@ -106,6 +106,10 @@ export const api = {
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
+  updateMe: (payload: { display_name?: string; email?: string }) =>
+    request<{ ok: boolean }>('/auth/me', { method: 'PATCH', body: payload }),
+  deleteMe: (password: string) =>
+    request<{ ok: boolean }>('/auth/me', { method: 'DELETE', body: { password } }),
   me: () =>
     request<{ user: PublicUser; passkeys: PasskeyView[]; stats: UserStats }>('/auth/me'),
 
