@@ -21,7 +21,6 @@ const COOKIE_PATH: &str = "/";
 pub struct Claims {
     pub sub: String,
     pub email: String,
-    pub name: String,
     pub exp: i64,
     pub iat: i64,
     /// access / refresh；旧 token 无此字段时按 access 处理。
@@ -38,7 +37,6 @@ fn default_access_type() -> String {
 pub struct AuthUser {
     pub id: String,
     pub email: String,
-    pub name: String,
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {
@@ -58,19 +56,18 @@ pub fn verify_password(hash: &str, password: &str) -> bool {
     }
 }
 
-pub fn issue_access_token(secret: &str, id: &str, email: &str, name: &str) -> ApiResult<String> {
-    issue_token(secret, id, email, name, ACCESS_TTL_SECS, "access")
+pub fn issue_access_token(secret: &str, id: &str, email: &str) -> ApiResult<String> {
+    issue_token(secret, id, email, ACCESS_TTL_SECS, "access")
 }
 
-pub fn issue_refresh_token(secret: &str, id: &str, email: &str, name: &str) -> ApiResult<String> {
-    issue_token(secret, id, email, name, REFRESH_TTL_SECS, "refresh")
+pub fn issue_refresh_token(secret: &str, id: &str, email: &str) -> ApiResult<String> {
+    issue_token(secret, id, email, REFRESH_TTL_SECS, "refresh")
 }
 
 fn issue_token(
     secret: &str,
     id: &str,
     email: &str,
-    name: &str,
     ttl: i64,
     typ: &str,
 ) -> ApiResult<String> {
@@ -78,7 +75,6 @@ fn issue_token(
     let claims = Claims {
         sub: id.to_string(),
         email: email.to_string(),
-        name: name.to_string(),
         iat: now,
         exp: now + ttl,
         typ: typ.to_string(),
@@ -167,7 +163,6 @@ impl FromRequestParts<AppState> for AuthUser {
         Ok(AuthUser {
             id: claims.sub,
             email: claims.email,
-            name: claims.name,
         })
     }
 }

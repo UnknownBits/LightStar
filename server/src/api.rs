@@ -70,24 +70,14 @@ async fn build_session(
     user: crate::models::UserRow,
 ) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
-    let token = auth::issue_access_token(
-        &state.jwt_secret,
-        &user.id,
-        &user.email,
-        &user.display_name,
-    )?;
+    let token = auth::issue_access_token(&state.jwt_secret, &user.id, &user.email)?;
     let public = PublicUser::from_row(&user, passkeys);
     Ok(SessionResponse { token, user: public })
 }
 
 /// 签发 refresh token 并写入 HttpOnly Cookie。
 fn refresh_headers(state: &AppState, user: &crate::models::UserRow) -> ApiResult<HeaderMap> {
-    let refresh = auth::issue_refresh_token(
-        &state.jwt_secret,
-        &user.id,
-        &user.email,
-        &user.display_name,
-    )?;
+    let refresh = auth::issue_refresh_token(&state.jwt_secret, &user.id, &user.email)?;
     Ok(session_headers(&refresh, state.cookie_secure))
 }
 
@@ -295,7 +285,7 @@ pub async fn passkey_register_begin(
         &challenge,
         &user_handle(&user.id),
         &user.email,
-        &user.name,
+        &user.email,
         exclude,
     );
 
