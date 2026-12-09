@@ -131,6 +131,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
         .route("/auth/logout", post(api::logout))
+        .route("/auth/refresh", post(api::refresh))
         .route("/auth/me", get(api::me).patch(api::update_me).delete(api::delete_me))
         .route("/passkeys/register/begin", post(api::passkey_register_begin))
         .route(

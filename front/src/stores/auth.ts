@@ -43,6 +43,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = session.user
   }
 
+  function applyToken(token: string) {
+    setToken(token)
+  }
+
   async function loadMe() {
     const data = await api.me()
     user.value = data.user
@@ -156,6 +160,7 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     webAuthnAvailable,
     applySession,
+    applyToken,
     bootstrap,
     login,
     register,
