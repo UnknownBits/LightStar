@@ -225,8 +225,8 @@ fn verify_signature(cose_bytes: &[u8], signed: &[u8], signature: &[u8]) -> ApiRe
             sec1.push(0x04);
             sec1.extend_from_slice(&x);
             sec1.extend_from_slice(&y);
-            let key = P256Key::from_sec1_bytes(&sec1)
-                .map_err(|_| ApiError::bad_request("公钥无效"))?;
+            let key =
+                P256Key::from_sec1_bytes(&sec1).map_err(|_| ApiError::bad_request("公钥无效"))?;
 
             // 规范要求 DER 编码，但部分实现使用 64 字节原始格式，两种都接受。
             let sig = P256Signature::from_der(signature)
@@ -520,11 +520,7 @@ mod tests {
         })
     }
 
-    fn assertion_response(
-        challenge: &str,
-        key: &SigningKey,
-        counter: u32,
-    ) -> serde_json::Value {
+    fn assertion_response(challenge: &str, key: &SigningKey, counter: u32) -> serde_json::Value {
         let rp_hash = Sha256::digest(RP_ID.as_bytes());
         let mut auth_data = Vec::new();
         auth_data.extend_from_slice(&rp_hash);
@@ -563,15 +559,8 @@ mod tests {
         assert_eq!(verified.sign_count, 0);
 
         let assertion = assertion_response(&challenge, &key, 1);
-        let count = verify_assertion(
-            &assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &verified.key,
-            0,
-        )
-        .unwrap();
+        let count =
+            verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).unwrap();
         assert_eq!(count, 1);
     }
 
@@ -587,8 +576,7 @@ mod tests {
             "挑战不匹配必须被拒绝"
         );
         assert!(
-            verify_registration(&cred, &challenge, &["http://evil.example".into()], RP_ID)
-                .is_err(),
+            verify_registration(&cred, &challenge, &["http://evil.example".into()], RP_ID).is_err(),
             "来源不匹配必须被拒绝"
         );
         assert!(

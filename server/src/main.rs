@@ -5,14 +5,17 @@ mod error;
 mod models;
 mod passkey;
 mod repo;
+mod session;
 mod state;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::http::{header, HeaderName, HeaderValue, Method};
-use axum::middleware;
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
 use axum::routing::{delete, get, patch, post};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -21,13 +24,14 @@ use tower_http::trace::TraceLayer;
 use url::Url;
 
 use crate::db::Db;
+use crate::error::ApiError;
+use crate::session::SessionStore;
 use crate::state::{AppState, FlowStore};
 
 struct Config {
     port: u16,
     wb_endpoint: String,
     wb_key: String,
-    jwt_secret: String,
     rp_id: String,
     rp_origin: Url,
     rp_name: String,
@@ -42,11 +46,6 @@ impl Config {
             .map_err(|_| anyhow::anyhow!("缺少环境变量 WB_ENDPOINT（云服务 endpoint）"))?;
         let wb_key = std::env::var("WB_KEY")
             .map_err(|_| anyhow::anyhow!("缺少环境变量 WB_KEY（云服务 publishable key）"))?;
-        let jwt_secret =
-            std::env::var("JWT_SECRET").map_err(|_| anyhow::anyhow!("缺少环境变量 JWT_SECRET"))?;
-        if jwt_secret.len() < 32 {
-            anyhow::bail!("JWT_SECRET 至少需要 32 个字符");
-        }
 
         let rp_id = std::env::var("RP_ID").unwrap_or_else(|_| "localhost".to_string());
         let rp_origin = std::env::var("RP_ORIGIN")
@@ -66,7 +65,6 @@ impl Config {
                 .unwrap_or(8080),
             wb_endpoint,
             wb_key,
-            jwt_secret,
             rp_id,
             rp_origin,
             rp_name: std::env::var("RP_NAME").unwrap_or_else(|_| "LightStar 社区".to_string()),
@@ -79,6 +77,36 @@ impl Config {
                 .unwrap_or_else(|_| PathBuf::from("../front/dist")),
         })
     }
+}
+
+/// 写请求的来源校验，作为 `SameSite=Lax` 之外的第二道防线。
+///
+/// 规则是「带了 Origin 就必须合法」而不是「必须带 Origin」：
+/// 跨站表单提交一定会带 Origin（会被拒绝），而某些浏览器对同源请求
+/// 不发 Origin，强行要求反而会误伤登录。GET/HEAD/OPTIONS 不改状态，放行。
+async fn csrf_guard(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    if !safe {
+        if let Some(origin) = req.headers().get(header::ORIGIN) {
+            let origin = origin.to_str().unwrap_or_default();
+            let allowed = state
+                .allowed_origins
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(origin));
+            if !allowed {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "csrf_rejected",
+                    "请求来源校验失败",
+                ));
+            }
+        }
+    }
+    Ok(next.run(req).await)
 }
 
 #[tokio::main]
@@ -105,10 +133,14 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    if !cfg.cookie_secure {
+        tracing::warn!("COOKIE_SECURE 未开启：生产环境请设为 true，否则会话 Cookie 会走明文 HTTP");
+    }
+
     let state = AppState {
         db: Db::new(cfg.wb_endpoint.clone(), cfg.wb_key.clone()),
         flows: Arc::new(FlowStore::new()),
-        jwt_secret: Arc::new(cfg.jwt_secret.clone()),
+        sessions: Arc::new(SessionStore::new()),
         cookie_secure: cfg.cookie_secure,
         rp_id: cfg.rp_id.clone(),
         rp_name: cfg.rp_name.clone(),
@@ -125,18 +157,23 @@ async fn main() -> anyhow::Result<()> {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([
-            header::CONTENT_TYPE,
-            HeaderName::from_static("x-lightstar-csrf"),
-        ]);
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+
+    tracing::info!(origins = ?state.allowed_origins, "允许的来源（CORS 与写请求来源校验共用）");
 
     let api = Router::new()
         .route("/health", get(api::health))
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
         .route("/auth/logout", post(api::logout))
-        .route("/auth/me", get(api::me).patch(api::update_me).delete(api::delete_me))
-        .route("/passkeys/register/begin", post(api::passkey_register_begin))
+        .route(
+            "/auth/me",
+            get(api::me).patch(api::update_me).delete(api::delete_me),
+        )
+        .route(
+            "/passkeys/register/begin",
+            post(api::passkey_register_begin),
+        )
         .route(
             "/passkeys/register/finish",
             post(api::passkey_register_finish),
@@ -152,10 +189,9 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/stats", get(api::stats))
         .route("/users", get(api::list_users))
-        // BFF 会话：统一从 HttpOnly Cookie 识别用户并透明续期。
-        .layer(middleware::from_fn_with_state(
+        .layer(axum::middleware::from_fn_with_state(
             state.clone(),
-            auth::session_middleware,
+            csrf_guard,
         ));
 
     let index = cfg.dist_dir.join("index.html");

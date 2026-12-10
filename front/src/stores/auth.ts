@@ -6,11 +6,18 @@ import { createPasskey, getPasskey, webAuthnSupported } from '@/utils/webauthn'
 /** 自动填充请求可能长期挂起，用递增标记丢弃过期结果。 */
 let autofillGeneration = 0
 
+/**
+ * 会话状态。
+ *
+ * 这里只保存「当前用户是谁、能看什么」这类展示态；
+ * 凭证不经过前端——它躺在 HttpOnly Cookie 里，由服务端直接解析。
+ */
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<PublicUser | null>(null)
   const passkeys = ref<PasskeyView[]>([])
   const stats = ref<UserStats>({ notes: 0, pinned: 0, passkeys: 0 })
   const busy = ref(false)
+  /** 已经确认过会话状态（成功，或确定未登录），无需重复请求。 */
   const bootstrapped = ref(false)
   let bootstrapPromise: Promise<void> | null = null
 
@@ -28,8 +35,9 @@ export const useAuthStore = defineStore('auth', () => {
     stats.value = { notes: 0, pinned: 0, passkeys: 0 }
   }
 
-  function applySession(session: { user: PublicUser }) {
-    user.value = session.user
+  function applyUser(next: PublicUser) {
+    user.value = next
+    bootstrapped.value = true
   }
 
   async function loadMe() {
@@ -39,15 +47,28 @@ export const useAuthStore = defineStore('auth', () => {
     stats.value = data.stats
   }
 
-  /** 启动时恢复会话：HttpOnly Cookie 有效即保持登录。并发调用共享同一 Promise。 */
+  /**
+   * 恢复会话。
+   *
+   * 凭证在 HttpOnly Cookie 里，服务端可以直接识别请求，
+   * 所以刷新页面、打开新标签页都能自动恢复登录态；前端不需要任何续期逻辑。
+   */
   function bootstrap(): Promise<void> {
+    if (bootstrapped.value) return Promise.resolve()
     if (bootstrapPromise) return bootstrapPromise
-    bootstrapped.value = true
+
     bootstrapPromise = (async () => {
       try {
         await loadMe()
+        bootstrapped.value = true
       } catch (err) {
-        if (err instanceof ApiError && (err.status === 401 || err.status === 0)) clear()
+        // 401/403 表示确实未登录；网络抖动或 5xx 则保留重试机会。
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          clear()
+          bootstrapped.value = true
+        }
+      } finally {
+        bootstrapPromise = null
       }
     })()
     return bootstrapPromise
@@ -57,7 +78,9 @@ export const useAuthStore = defineStore('auth', () => {
     cancelPasskeyAutofill()
     busy.value = true
     try {
-      applySession(await api.login({ email, password }))
+      const session = await api.login({ email, password })
+      applyUser(session.user)
+      bootstrapped.value = true
       await loadMe()
     } finally {
       busy.value = false
@@ -72,7 +95,9 @@ export const useAuthStore = defineStore('auth', () => {
     cancelPasskeyAutofill()
     busy.value = true
     try {
-      applySession(await api.register(payload))
+      const session = await api.register(payload)
+      applyUser(session.user)
+      bootstrapped.value = true
       await loadMe()
     } finally {
       busy.value = false
@@ -93,7 +118,12 @@ export const useAuthStore = defineStore('auth', () => {
       const credential = await getPasskey(options, 'conditional')
       if (generation !== autofillGeneration) return false
 
-      applySession(await api.passkeyLoginFinish({ flow_id: begin.flow_id, credential }))
+      const session = await api.passkeyLoginFinish({
+        flow_id: begin.flow_id,
+        credential,
+      })
+      applyUser(session.user)
+      bootstrapped.value = true
       await loadMe()
       return true
     } catch {
@@ -130,7 +160,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await api.logout()
     } catch {
-      /* 退出时忽略网络错误 */
+      /* 退出时忽略网络错误：服务端会话可能已经失效 */
     }
     clear()
   }
@@ -143,7 +173,7 @@ export const useAuthStore = defineStore('auth', () => {
     bootstrapped,
     isAuthenticated,
     webAuthnAvailable,
-    applySession,
+    applyUser,
     bootstrap,
     login,
     register,

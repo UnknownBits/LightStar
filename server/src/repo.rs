@@ -117,12 +117,7 @@ pub async fn insert_passkey(
         .ok_or_else(|| ApiError::internal("保存通行密钥失败"))
 }
 
-pub async fn update_passkey(
-    db: &Db,
-    id: &str,
-    public_key: &str,
-    sign_count: i64,
-) -> ApiResult<()> {
+pub async fn update_passkey(db: &Db, id: &str, public_key: &str, sign_count: i64) -> ApiResult<()> {
     db.update::<PasskeyRow>(
         PASSKEYS,
         vec![("id".into(), eq(id))],
@@ -175,12 +170,7 @@ pub async fn notes_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<NoteRow>> {
     .await
 }
 
-pub async fn create_note(
-    db: &Db,
-    user_id: &str,
-    title: &str,
-    content: &str,
-) -> ApiResult<NoteRow> {
+pub async fn create_note(db: &Db, user_id: &str, title: &str, content: &str) -> ApiResult<NoteRow> {
     let now = now_iso();
     let payload = body(vec![
         ("owner_id", json!(user_id)),
@@ -205,7 +195,10 @@ pub async fn update_note(
     let rows: Vec<NoteRow> = db
         .update(
             NOTES,
-            vec![("id".into(), eq(id.to_string())), ("owner_id".into(), eq(user_id))],
+            vec![
+                ("id".into(), eq(id.to_string())),
+                ("owner_id".into(), eq(user_id)),
+            ],
             patch,
         )
         .await?;
@@ -228,7 +221,10 @@ pub async fn delete_note(db: &Db, user_id: &str, id: i64) -> ApiResult<bool> {
     }
     db.delete(
         NOTES,
-        vec![("id".into(), eq(id.to_string())), ("owner_id".into(), eq(user_id))],
+        vec![
+            ("id".into(), eq(id.to_string())),
+            ("owner_id".into(), eq(user_id)),
+        ],
     )
     .await?;
     Ok(true)

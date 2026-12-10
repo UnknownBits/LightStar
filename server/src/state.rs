@@ -5,13 +5,22 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 use crate::db::Db;
+use crate::session::SessionStore;
 
 /// 一次进行中的 WebAuthn 流程。
 pub enum FlowState {
-    Register { user_id: String, challenge: String },
-    Authenticate { user_id: String, challenge: String },
+    Register {
+        user_id: String,
+        challenge: String,
+    },
+    Authenticate {
+        user_id: String,
+        challenge: String,
+    },
     /// 发现式登录：不绑定邮箱/用户，由浏览器展示该站点可用的通行密钥。
-    DiscoverAuthenticate { challenge: String },
+    DiscoverAuthenticate {
+        challenge: String,
+    },
 }
 
 struct Entry {
@@ -58,7 +67,8 @@ impl FlowStore {
 pub struct AppState {
     pub db: Db,
     pub flows: Arc<FlowStore>,
-    pub jwt_secret: Arc<String>,
+    /// 登录会话：删掉一条记录即等于立即吊销该登录。
+    pub sessions: Arc<SessionStore>,
     pub cookie_secure: bool,
     pub rp_id: String,
     pub rp_name: String,

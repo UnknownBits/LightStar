@@ -1,12 +1,4 @@
 const BASE = '/api'
-const CSRF_HEADER = 'X-LightStar-CSRF'
-
-let unauthorizedHandler: () => void = () => {}
-
-/** 由 main.ts 注入：受保护接口返回 401 时清理登录态。 */
-export function setUnauthorizedHandler(fn: () => void) {
-  unauthorizedHandler = fn
-}
 
 export class ApiError extends Error {
   status: number
@@ -29,6 +21,7 @@ export interface PublicUser {
   passkey_count: number
 }
 
+/** 登录/注册成功后的响应：凭证只存在于 HttpOnly Cookie，响应里不包含 token。 */
 export interface SessionResponse {
   user: PublicUser
 }
@@ -69,8 +62,14 @@ async function parseError(res: Response, text: string): Promise<ApiError> {
   )
 }
 
+/**
+ * 所有请求都靠 credentials:'include' 带上 HttpOnly 会话 Cookie。
+ *
+ * 浏览器不持有任何 token，因此这里没有 Authorization 头、没有续期逻辑：
+ * 会话的有效期与续期完全由服务端决定。
+ */
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { [CSRF_HEADER]: '1' }
+  const headers: Record<string, string> = {}
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
 
   let res: Response
@@ -79,7 +78,6 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     res = await fetch(BASE + path, {
       method: options.method ?? 'GET',
       headers,
-      // 会话 Cookie 由浏览器自动携带，JS 不接触任何令牌。
       credentials: 'include',
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
@@ -89,12 +87,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!res.ok) {
-    const err = await parseError(res, text)
-    // 登录类接口的 401 是业务错误，不应清理现有会话。
-    const isAuthPath =
-      path === '/auth/login' || path === '/auth/register' || path === '/passkeys/login/finish'
-    if (err.status === 401 && !isAuthPath) unauthorizedHandler()
-    throw err
+    throw await parseError(res, text)
   }
 
   if (!text) return null as T
@@ -117,7 +110,7 @@ export const api = {
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
   updateMe: (payload: { display_name?: string; email?: string }) =>
-    request<{ ok: boolean } & SessionResponse>('/auth/me', {
+    request<{ ok: boolean; user: PublicUser }>('/auth/me', {
       method: 'PATCH',
       body: payload,
     }),

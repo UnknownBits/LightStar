@@ -6,7 +6,7 @@
 
 ```bash
 cd server
-cp .env.example .env      # 填写 WB_ENDPOINT / WB_KEY / JWT_SECRET
+cp .env.example .env      # 填写 WB_ENDPOINT / WB_KEY
 cargo run                 # http://127.0.0.1:8080/api/health
 ```
 

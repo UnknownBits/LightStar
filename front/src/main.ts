@@ -5,33 +5,16 @@ import { createPinia } from 'pinia'
 
 import App from './App.vue'
 import router from './router'
-import { setUnauthorizedHandler } from './api'
 import { useAuthStore } from './stores/auth'
 
 const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
-app.use(router)
 
+// 凭证走 HttpOnly Cookie，前端不需要向 api 层注入任何 token 访问器。
 const auth = useAuthStore(pinia)
-
-// BFF：令牌只存在于 HttpOnly Cookie，清理旧版本遗留的本地令牌。
-localStorage.removeItem('lightstar.token')
-
-let redirecting = false
-setUnauthorizedHandler(() => {
-  auth.clear()
-  const current = router.currentRoute.value
-  if (!current.meta.requiresAuth || redirecting) return
-  redirecting = true
-  void router
-    .replace({ name: 'login', query: { redirect: current.fullPath } })
-    .finally(() => {
-      redirecting = false
-    })
-})
-
 void auth.bootstrap()
 
+app.use(router)
 app.mount('#app')

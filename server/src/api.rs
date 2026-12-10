@@ -6,12 +6,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::auth::{self, clear_session_headers, session_headers, AuthUser};
+use crate::auth::{self, clear_session_headers, AuthUser};
 use crate::db::eq;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PasskeyRow, PasskeyView, PublicUser, SessionResponse};
 use crate::passkey::{self, StoredKey};
 use crate::repo;
+use crate::session;
 use crate::state::{AppState, FlowState};
 
 fn normalize_email(raw: &str) -> ApiResult<String> {
@@ -19,7 +20,11 @@ fn normalize_email(raw: &str) -> ApiResult<String> {
     let valid = email.len() >= 5
         && email.len() <= 254
         && email.contains('@')
-        && email.split('@').nth(1).map(|d| d.contains('.')).unwrap_or(false);
+        && email
+            .split('@')
+            .nth(1)
+            .map(|d| d.contains('.'))
+            .unwrap_or(false);
     if !valid {
         return Err(ApiError::bad_request("请输入有效的邮箱地址"));
     }
@@ -70,15 +75,16 @@ async fn build_session(
     user: crate::models::UserRow,
 ) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
-    let public = PublicUser::from_row(&user, passkeys);
-    Ok(SessionResponse { user: public })
+    Ok(SessionResponse {
+        user: PublicUser::from_row(&user, passkeys),
+    })
 }
 
-/// 同时签发 access / refresh token，并写入 HttpOnly Cookie。
-fn session_cookie_headers(state: &AppState, user: &crate::models::UserRow) -> ApiResult<HeaderMap> {
-    let access = auth::issue_access_token(&state.jwt_secret, &user.id, &user.email)?;
-    let refresh = auth::issue_refresh_token(&state.jwt_secret, &user.id, &user.email)?;
-    Ok(session_headers(&access, &refresh, state.cookie_secure))
+/// 为用户建立服务端会话，返回需要下发的 Set-Cookie 响应头。
+async fn start_session(state: &AppState, user_id: &str) -> HeaderMap {
+    let sid = session::new_session_id();
+    state.sessions.create(&sid, user_id).await;
+    auth::session_cookie(&sid, state.cookie_secure)
 }
 
 // ---------------------------------------------------------------- 密码账户
@@ -118,7 +124,7 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    let headers = session_cookie_headers(&state, &user)?;
+    let headers = start_session(&state, &user.id).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -148,12 +154,16 @@ pub async fn login(
     }
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = session_cookie_headers(&state, &user)?;
+    let headers = start_session(&state, &user.id).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
 
-pub async fn logout() -> (HeaderMap, Json<Value>) {
+pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> (HeaderMap, Json<Value>) {
+    // 服务端删除会话记录 → 该 Cookie 立刻作废，不存在「token 还没过期」的窗口。
+    if let Some(sid) = auth::cookie_value(&headers, auth::SESSION_COOKIE) {
+        state.sessions.revoke(&sid).await;
+    }
     (clear_session_headers(), Json(json!({ "ok": true })))
 }
 
@@ -187,7 +197,7 @@ pub async fn delete_me(
     State(state): State<AppState>,
     user: AuthUser,
     Json(req): Json<DeleteMeRequest>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<(HeaderMap, Json<Value>)> {
     let target = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
@@ -199,10 +209,21 @@ pub async fn delete_me(
         return Err(ApiError::unauthorized("密码不正确"));
     }
 
-    state.db.delete("user_passkeys", vec![("user_id".into(), eq(&user.id))]).await?;
-    state.db.delete("user_notes", vec![("owner_id".into(), eq(&user.id))]).await?;
-    state.db.delete("app_users", vec![("id".into(), eq(&user.id))]).await?;
-    Ok(Json(json!({ "ok": true })))
+    // 先吊销会话（fail-closed），再清理数据。
+    state.sessions.revoke_user(&user.id).await;
+    state
+        .db
+        .delete("user_passkeys", vec![("user_id".into(), eq(&user.id))])
+        .await?;
+    state
+        .db
+        .delete("user_notes", vec![("owner_id".into(), eq(&user.id))])
+        .await?;
+    state
+        .db
+        .delete("app_users", vec![("id".into(), eq(&user.id))])
+        .await?;
+    Ok((clear_session_headers(), Json(json!({ "ok": true }))))
 }
 
 /// 用户修改自己的资料（昵称 / 邮箱）。
@@ -221,8 +242,12 @@ pub async fn update_me(
         if name.is_empty() {
             return Err(ApiError::bad_request("昵称不能为空"));
         }
-        patch.insert("display_name".into(), json!(name.chars().take(32).collect::<String>()));
+        patch.insert(
+            "display_name".into(),
+            json!(name.chars().take(32).collect::<String>()),
+        );
     }
+    let mut email_changed = false;
     if let Some(email) = req.email {
         let email = normalize_email(&email)?;
         if email != target.email {
@@ -230,6 +255,7 @@ pub async fn update_me(
                 return Err(ApiError::conflict("该邮箱已被注册"));
             }
             patch.insert("email".into(), json!(email));
+            email_changed = true;
         }
     }
     if patch.is_empty() {
@@ -245,12 +271,22 @@ pub async fn update_me(
         )
         .await?;
 
+    // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。
+    let headers = if email_changed {
+        state.sessions.revoke_user(&user.id).await;
+        start_session(&state, &user.id).await
+    } else {
+        HeaderMap::new()
+    };
+
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
-    let headers = session_cookie_headers(&state, &fresh)?;
-    let session = build_session(&state, fresh).await?;
-    Ok((headers, Json(json!({ "ok": true, "user": session.user }))))
+    let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
+    Ok((
+        headers,
+        Json(json!({ "ok": true, "user": PublicUser::from_row(&fresh, passkeys) })),
+    ))
 }
 
 // ---------------------------------------------------------------- 通行密钥
@@ -262,14 +298,19 @@ pub async fn passkey_register_begin(
     let rows = repo::passkeys_for_user(&state.db, &user.id).await?;
     let exclude = rows.iter().map(allow_entry).collect::<Vec<_>>();
 
+    // AuthUser 只带用户 ID，这里按需取一次邮箱与昵称。
+    let account = repo::user_by_id(&state.db, &user.id)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
+
     let challenge = passkey::new_challenge();
     let options = passkey::registration_options(
         &state.rp_name,
         &state.rp_id,
         &challenge,
         &user_handle(&user.id),
-        &user.email,
-        &user.email,
+        &account.email,
+        &account.display_name,
         exclude,
     );
 
@@ -430,7 +471,12 @@ pub async fn passkey_login_finish(
 
     let row = repo::passkey_by_id(&state.db, &credential_id)
         .await?
-        .filter(|r| bound_user.as_deref().map(|u| u == r.user_id).unwrap_or(true))
+        .filter(|r| {
+            bound_user
+                .as_deref()
+                .map(|u| u == r.user_id)
+                .unwrap_or(true)
+        })
         .ok_or_else(|| ApiError::unauthorized("凭证不存在或不属于该账户"))?;
     let user_id = row.user_id.clone();
 
@@ -453,7 +499,7 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = session_cookie_headers(&state, &user)?;
+    let headers = start_session(&state, &user.id).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -608,10 +654,7 @@ pub struct UpdateUserRequest {
 }
 
 /// 列出所有用户（只读，任何已登录用户可访问）。
-pub async fn list_users(
-    State(state): State<AppState>,
-    _user: AuthUser,
-) -> ApiResult<Json<Value>> {
+pub async fn list_users(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
     let rows: Vec<Value> = state
         .db
         .select(
@@ -625,7 +668,11 @@ pub async fn list_users(
     // 给每个用户附带真实的通行密钥数量，用于统计「通行密钥账户」。
     let mut users = Vec::with_capacity(rows.len());
     for mut row in rows {
-        let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let id = row
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let count = repo::count_passkeys(&state.db, &id).await?;
         row["passkey_count"] = json!(count);
         row["has_password"] = json!(row.get("password_hash").and_then(|v| v.as_str()).is_some());

@@ -49,11 +49,11 @@ async function saveProfile() {
   notice.value = ''
   saving.value = true
   try {
-    const session = await api.updateMe({
+    await api.updateMe({
       display_name: profile.name.trim(),
       email: profile.email.trim(),
     })
-    auth.applySession(session)
+    // 服务端可能因邮箱变更轮换会话，统一以 /auth/me 的结果为准。
     await auth.loadMe()
     notice.value = '资料已保存'
   } catch (err) {

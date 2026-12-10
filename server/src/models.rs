@@ -65,6 +65,7 @@ impl PublicUser {
     }
 }
 
+/// 登录/注册成功后的响应。凭证只存在于 HttpOnly Cookie 中，不在此返回。
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionResponse {
     pub user: PublicUser,
