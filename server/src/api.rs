@@ -70,15 +70,15 @@ async fn build_session(
     user: crate::models::UserRow,
 ) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
-    let token = auth::issue_access_token(&state.jwt_secret, &user.id, &user.email)?;
     let public = PublicUser::from_row(&user, passkeys);
-    Ok(SessionResponse { token, user: public })
+    Ok(SessionResponse { user: public })
 }
 
-/// 签发 refresh token 并写入 HttpOnly Cookie。
-fn refresh_headers(state: &AppState, user: &crate::models::UserRow) -> ApiResult<HeaderMap> {
+/// 同时签发 access / refresh token，并写入 HttpOnly Cookie。
+fn session_cookie_headers(state: &AppState, user: &crate::models::UserRow) -> ApiResult<HeaderMap> {
+    let access = auth::issue_access_token(&state.jwt_secret, &user.id, &user.email)?;
     let refresh = auth::issue_refresh_token(&state.jwt_secret, &user.id, &user.email)?;
-    Ok(session_headers(&refresh, state.cookie_secure))
+    Ok(session_headers(&access, &refresh, state.cookie_secure))
 }
 
 // ---------------------------------------------------------------- 密码账户
@@ -118,7 +118,7 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    let headers = refresh_headers(&state, &user)?;
+    let headers = session_cookie_headers(&state, &user)?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -148,30 +148,13 @@ pub async fn login(
     }
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = refresh_headers(&state, &user)?;
+    let headers = session_cookie_headers(&state, &user)?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
 
 pub async fn logout() -> (HeaderMap, Json<Value>) {
     (clear_session_headers(), Json(json!({ "ok": true })))
-}
-
-/// 用 HttpOnly Cookie 中的 refresh token 换取新的 access token。
-pub async fn refresh(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> ApiResult<Json<SessionResponse>> {
-    let token = auth::refresh_token_from_headers(&headers)
-        .ok_or_else(|| ApiError::unauthorized("没有可用的刷新令牌"))?;
-    let claims = auth::decode_refresh_token(&state.jwt_secret, &token)
-        .ok_or_else(|| ApiError::unauthorized("刷新令牌无效或已过期"))?;
-
-    let user = repo::user_by_id(&state.db, &claims.sub)
-        .await?
-        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
-    let session = build_session(&state, user).await?;
-    Ok(Json(session))
 }
 
 pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
@@ -227,7 +210,7 @@ pub async fn update_me(
     State(state): State<AppState>,
     user: AuthUser,
     Json(req): Json<UpdateUserRequest>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<(HeaderMap, Json<Value>)> {
     let target = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
@@ -265,8 +248,9 @@ pub async fn update_me(
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
+    let headers = session_cookie_headers(&state, &fresh)?;
     let session = build_session(&state, fresh).await?;
-    Ok(Json(json!({ "ok": true, "token": session.token, "user": session.user })))
+    Ok((headers, Json(json!({ "ok": true, "user": session.user }))))
 }
 
 // ---------------------------------------------------------------- 通行密钥
@@ -469,7 +453,7 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = refresh_headers(&state, &user)?;
+    let headers = session_cookie_headers(&state, &user)?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }

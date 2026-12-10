@@ -11,7 +11,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::http::{header, HeaderValue, Method};
+use axum::http::{header, HeaderName, HeaderValue, Method};
+use axum::middleware;
 use axum::routing::{delete, get, patch, post};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -124,14 +125,16 @@ async fn main() -> anyhow::Result<()> {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static("x-lightstar-csrf"),
+        ]);
 
     let api = Router::new()
         .route("/health", get(api::health))
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
         .route("/auth/logout", post(api::logout))
-        .route("/auth/refresh", post(api::refresh))
         .route("/auth/me", get(api::me).patch(api::update_me).delete(api::delete_me))
         .route("/passkeys/register/begin", post(api::passkey_register_begin))
         .route(
@@ -148,7 +151,12 @@ async fn main() -> anyhow::Result<()> {
             patch(api::update_note).delete(api::delete_note),
         )
         .route("/stats", get(api::stats))
-        .route("/users", get(api::list_users));
+        .route("/users", get(api::list_users))
+        // BFF 会话：统一从 HttpOnly Cookie 识别用户并透明续期。
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::session_middleware,
+        ));
 
     let index = cfg.dist_dir.join("index.html");
     let static_files = ServeDir::new(&cfg.dist_dir).fallback(ServeFile::new(index.clone()));

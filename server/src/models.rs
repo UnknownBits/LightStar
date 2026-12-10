@@ -67,7 +67,6 @@ impl PublicUser {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionResponse {
-    pub token: String,
     pub user: PublicUser,
 }
 

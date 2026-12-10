@@ -3,13 +3,10 @@ import { defineStore } from 'pinia'
 import { ApiError, api, type PasskeyView, type PublicUser, type UserStats } from '@/api'
 import { createPasskey, getPasskey, webAuthnSupported } from '@/utils/webauthn'
 
-const TOKEN_KEY = 'lightstar.token'
-
 /** 自动填充请求可能长期挂起，用递增标记丢弃过期结果。 */
 let autofillGeneration = 0
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref(localStorage.getItem(TOKEN_KEY) || '')
   const user = ref<PublicUser | null>(null)
   const passkeys = ref<PasskeyView[]>([])
   const stats = ref<UserStats>({ notes: 0, pinned: 0, passkeys: 0 })
@@ -20,31 +17,19 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => Boolean(user.value))
   const webAuthnAvailable = computed(() => webAuthnSupported())
 
-  function setToken(value: string) {
-    token.value = value || ''
-    if (value) localStorage.setItem(TOKEN_KEY, value)
-    else localStorage.removeItem(TOKEN_KEY)
-  }
-
   function cancelPasskeyAutofill() {
     autofillGeneration += 1
   }
 
   function clear() {
     cancelPasskeyAutofill()
-    setToken('')
     user.value = null
     passkeys.value = []
     stats.value = { notes: 0, pinned: 0, passkeys: 0 }
   }
 
-  function applySession(session: { token: string; user: PublicUser }) {
-    setToken(session.token)
+  function applySession(session: { user: PublicUser }) {
     user.value = session.user
-  }
-
-  function applyToken(token: string) {
-    setToken(token)
   }
 
   async function loadMe() {
@@ -54,7 +39,7 @@ export const useAuthStore = defineStore('auth', () => {
     stats.value = data.stats
   }
 
-  /** 启动时恢复会话：Cookie 或本地令牌任一有效即可。并发调用共享同一 Promise。 */
+  /** 启动时恢复会话：HttpOnly Cookie 有效即保持登录。并发调用共享同一 Promise。 */
   function bootstrap(): Promise<void> {
     if (bootstrapPromise) return bootstrapPromise
     bootstrapped.value = true
@@ -151,7 +136,6 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return {
-    token,
     user,
     passkeys,
     stats,
@@ -160,7 +144,6 @@ export const useAuthStore = defineStore('auth', () => {
     isAuthenticated,
     webAuthnAvailable,
     applySession,
-    applyToken,
     bootstrap,
     login,
     register,

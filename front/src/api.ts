@@ -1,55 +1,11 @@
 const BASE = '/api'
+const CSRF_HEADER = 'X-LightStar-CSRF'
 
-let tokenProvider: () => string = () => ''
-let tokenSetter: (token: string) => void = () => {}
-let refreshHandler: () => Promise<string | null> = async () => null
-let refreshing: Promise<string | null> | null = null
+let unauthorizedHandler: () => void = () => {}
 
-/** 由 main.ts 注入，避免 api 与 store 循环依赖。 */
-export function setTokenProvider(fn: () => string) {
-  tokenProvider = fn
-}
-
-export function setTokenSetter(fn: (token: string) => void) {
-  tokenSetter = fn
-}
-
-export function setRefreshHandler(fn: () => Promise<string | null>) {
-  refreshHandler = fn
-}
-
-/** 读取 JWT payload 的过期时间（秒）。 */
-function tokenExp(token: string): number {
-  try {
-    const payload = token.split('.')[1]
-    if (!payload) return 0
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
-    const json = JSON.parse(atob(base64)) as { exp?: number }
-    return json.exp ?? 0
-  } catch {
-    return 0
-  }
-}
-
-/** 单一飞行刷新：并发请求共享同一个刷新结果。 */
-function refreshOnce(): Promise<string | null> {
-  if (!refreshing) {
-    refreshing = refreshHandler().finally(() => {
-      refreshing = null
-    })
-  }
-  return refreshing
-}
-
-/** 令牌将在 60 秒内过期时提前续期，避免请求中途失效。 */
-async function ensureFreshToken(): Promise<void> {
-  const token = tokenProvider()
-  if (!token) return
-  const exp = tokenExp(token)
-  if (exp && exp - Date.now() / 1000 < 60) {
-    const fresh = await refreshOnce()
-    if (fresh) tokenSetter(fresh)
-  }
+/** 由 main.ts 注入：受保护接口返回 401 时清理登录态。 */
+export function setUnauthorizedHandler(fn: () => void) {
+  unauthorizedHandler = fn
 }
 
 export class ApiError extends Error {
@@ -74,7 +30,6 @@ export interface PublicUser {
 }
 
 export interface SessionResponse {
-  token: string
   user: PublicUser
 }
 
@@ -114,20 +69,9 @@ async function parseError(res: Response, text: string): Promise<ApiError> {
   )
 }
 
-async function request<T>(
-  path: string,
-  options: RequestOptions = {},
-  retried = false,
-): Promise<T> {
-  // 刷新/登录接口不能触发自动续期，避免递归。
-  const isAuthPath = path === '/auth/refresh' || path === '/auth/login' || path === '/auth/register'
-  if (!isAuthPath) await ensureFreshToken()
-
-  const headers: Record<string, string> = {}
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { [CSRF_HEADER]: '1' }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
-
-  const token = tokenProvider()
-  if (token) headers.Authorization = `Bearer ${token}`
 
   let res: Response
   let text: string
@@ -135,6 +79,7 @@ async function request<T>(
     res = await fetch(BASE + path, {
       method: options.method ?? 'GET',
       headers,
+      // 会话 Cookie 由浏览器自动携带，JS 不接触任何令牌。
       credentials: 'include',
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     })
@@ -145,14 +90,10 @@ async function request<T>(
 
   if (!res.ok) {
     const err = await parseError(res, text)
-    // access token 过期：用 HttpOnly Cookie 中的 refresh token 静默续期后重试一次。
-    if (err.status === 401 && err.code === 'token_expired' && !isAuthPath && !retried) {
-      const fresh = await refreshOnce()
-      if (fresh) {
-        tokenSetter(fresh)
-        return request<T>(path, options, true)
-      }
-    }
+    // 登录类接口的 401 是业务错误，不应清理现有会话。
+    const isAuthPath =
+      path === '/auth/login' || path === '/auth/register' || path === '/passkeys/login/finish'
+    if (err.status === 401 && !isAuthPath) unauthorizedHandler()
     throw err
   }
 
@@ -175,7 +116,6 @@ export const api = {
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
-  refresh: () => post<SessionResponse>('/auth/refresh'),
   updateMe: (payload: { display_name?: string; email?: string }) =>
     request<{ ok: boolean } & SessionResponse>('/auth/me', {
       method: 'PATCH',
