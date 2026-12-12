@@ -20,8 +20,8 @@ dotenvy = "0.15"
 url = "2"
 ciborium = "0.2"
 sha2 = "0.10"
-p256 = { version = "0.13", features = ["ecdsa"] }
-rsa = { version = "0.9", features = ["sha2"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 rand = "0.8"
 redis = { version = "1.8.4", features = ["tokio-comp", "connection-manager", "tls-rustls"] }
 

@@ -14,7 +14,7 @@ use p256::ecdsa::signature::Verifier as _;
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256Key};
 use rand::RngCore;
 use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey as RsaKey};
-use rsa::RsaPublicKey;
+use rsa::{BoxedUint, PublicKey as RsaPublicKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -276,13 +276,15 @@ fn verify_signature(
                 .and_then(as_bytes)
                 .ok_or_else(|| ApiError::bad_request("公钥缺少指数"))?;
             let key = RsaPublicKey::new(
-                rsa::BigUint::from_bytes_be(&n),
-                rsa::BigUint::from_bytes_be(&e),
+                BoxedUint::from_be_slice(&n, (n.len() * 8) as u32)
+                    .map_err(|_| ApiError::bad_request("公钥无效"))?,
+                BoxedUint::from_be_slice(&e, (e.len() * 8) as u32)
+                    .map_err(|_| ApiError::bad_request("公钥无效"))?,
             )
             .map_err(|_| ApiError::bad_request("公钥无效"))?;
             let sig = RsaSignature::try_from(signature)
                 .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
-            RsaKey::<Sha256>::new(key)
+            RsaKey::<rsa::sha2::Sha256>::new(key)
                 .verify(signed, &sig)
                 .map_err(|_| ApiError::unauthorized("签名校验失败"))
         }
@@ -515,7 +517,7 @@ mod tests {
     const ORIGIN: &str = "http://localhost:8080";
 
     fn cose_key_bytes(key: &SigningKey) -> Vec<u8> {
-        let point = key.verifying_key().to_encoded_point(false);
+        let point = key.verifying_key().to_sec1_point(false);
         let x = point.x().unwrap().to_vec();
         let y = point.y().unwrap().to_vec();
         let cose = Cbor::Map(vec![
