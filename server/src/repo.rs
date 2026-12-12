@@ -12,6 +12,14 @@ const NOTES: &str = "user_notes";
 // 时间列在库里是 timestamptz，读出来统一转成前端使用的 ISO 8601 字符串。
 // 用户相关 ID 在库里是 UUID，读出来转成 String 交给 Rust / HTTP 层。
 // 写回时用 $n::uuid（与 aaguid 的写法一致），因此 Rust 侧无需引入 sqlx 的 uuid feature。
+
+// 这些 sqlx 0.9 要求 SQL 来源是 &'static str 或被标记为已审计的动态字符串。
+// 本文件的 format! 只拼接下方这些内部常量（列名/表名），不含任何外部输入，
+// 因此用 sql() 显式声明"已人工审计、无注入风险"。
+fn sql(s: String) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(s)
+}
+
 const USER_COLUMNS: &str = r#"
     id::text AS id, email, display_name, password_hash,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -36,19 +44,21 @@ const NOTE_COLUMNS: &str = r#"
 "#;
 
 pub async fn user_by_email(db: &Db, email: &str) -> ApiResult<Option<UserRow>> {
-    let sql = format!("SELECT {USER_COLUMNS} FROM {USERS} WHERE email = $1 LIMIT 1");
-    Ok(sqlx::query_as::<_, UserRow>(&sql)
-        .bind(email)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, UserRow>(sql(format!(
+        "SELECT {USER_COLUMNS} FROM {USERS} WHERE email = $1 LIMIT 1"
+    )))
+    .bind(email)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 pub async fn user_by_id(db: &Db, id: &str) -> ApiResult<Option<UserRow>> {
-    let sql = format!("SELECT {USER_COLUMNS} FROM {USERS} WHERE id = $1::uuid LIMIT 1");
-    Ok(sqlx::query_as::<_, UserRow>(&sql)
-        .bind(id)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, UserRow>(sql(format!(
+        "SELECT {USER_COLUMNS} FROM {USERS} WHERE id = $1::uuid LIMIT 1"
+    )))
+    .bind(id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 pub async fn create_user(
@@ -57,18 +67,16 @@ pub async fn create_user(
     display_name: &str,
     password_hash: Option<&str>,
 ) -> ApiResult<UserRow> {
-    let sql = format!(
-        "INSERT INTO {USERS} (id, email, display_name, password_hash)
-         VALUES ($1::uuid, $2, $3, $4)
-         RETURNING {USER_COLUMNS}"
-    );
-    Ok(sqlx::query_as::<_, UserRow>(&sql)
-        .bind(Uuid::new_v4().to_string())
-        .bind(email)
-        .bind(display_name)
-        .bind(password_hash)
-        .fetch_one(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, UserRow>(sql(format!(
+        "INSERT INTO {USERS} (id, email, display_name, password_hash) \
+         VALUES ($1::uuid, $2, $3, $4) RETURNING {USER_COLUMNS}"
+    )))
+    .bind(Uuid::new_v4().to_string())
+    .bind(email)
+    .bind(display_name)
+    .bind(password_hash)
+    .fetch_one(db.pool())
+    .await?)
 }
 
 pub async fn touch_login(db: &Db, id: &str) -> ApiResult<()> {
@@ -80,23 +88,22 @@ pub async fn touch_login(db: &Db, id: &str) -> ApiResult<()> {
 }
 
 pub async fn passkeys_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<PasskeyRow>> {
-    let sql = format!(
-        "SELECT {PASSKEY_COLUMNS} FROM {PASSKEYS}
-         WHERE user_id = $1::uuid
-         ORDER BY created_at ASC, id ASC"
-    );
-    Ok(sqlx::query_as::<_, PasskeyRow>(&sql)
-        .bind(user_id)
-        .fetch_all(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, PasskeyRow>(sql(format!(
+        "SELECT {PASSKEY_COLUMNS} FROM {PASSKEYS} \
+         WHERE user_id = $1::uuid ORDER BY created_at ASC, id ASC"
+    )))
+    .bind(user_id)
+    .fetch_all(db.pool())
+    .await?)
 }
 
 pub async fn passkey_by_id(db: &Db, credential_id: &str) -> ApiResult<Option<PasskeyRow>> {
-    let sql = format!("SELECT {PASSKEY_COLUMNS} FROM {PASSKEYS} WHERE id = $1 LIMIT 1");
-    Ok(sqlx::query_as::<_, PasskeyRow>(&sql)
-        .bind(credential_id)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, PasskeyRow>(sql(format!(
+        "SELECT {PASSKEY_COLUMNS} FROM {PASSKEYS} WHERE id = $1 LIMIT 1"
+    )))
+    .bind(credential_id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 /// 新建通行密钥所需的字段。
@@ -116,26 +123,25 @@ pub struct NewPasskey<'a> {
 }
 
 pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<PasskeyRow> {
-    let sql = format!(
-        "INSERT INTO {PASSKEYS}
-            (id, user_id, label, public_key, alg, sign_count, transports,
-             aaguid, backup_eligible, backup_state)
-         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9, $10)
+    Ok(sqlx::query_as::<_, PasskeyRow>(sql(format!(
+        "INSERT INTO {PASSKEYS} \
+         (id, user_id, label, public_key, alg, sign_count, transports, \
+          aaguid, backup_eligible, backup_state) \
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9, $10) \
          RETURNING {PASSKEY_COLUMNS}"
-    );
-    Ok(sqlx::query_as::<_, PasskeyRow>(&sql)
-        .bind(key.id)
-        .bind(key.user_id)
-        .bind(key.label)
-        .bind(key.public_key)
-        .bind(key.alg)
-        .bind(key.sign_count)
-        .bind(key.transports)
-        .bind(key.aaguid)
-        .bind(key.backup_eligible)
-        .bind(key.backup_state)
-        .fetch_one(db.pool())
-        .await?)
+    )))
+    .bind(key.id)
+    .bind(key.user_id)
+    .bind(key.label)
+    .bind(key.public_key)
+    .bind(key.alg)
+    .bind(key.sign_count)
+    .bind(key.transports)
+    .bind(key.aaguid)
+    .bind(key.backup_eligible)
+    .bind(key.backup_state)
+    .fetch_one(db.pool())
+    .await?)
 }
 
 /// 登录时更新计数器与备份状态；`backup_state` 为 `None` 时保持原值。
@@ -205,29 +211,25 @@ pub async fn audit(
 }
 
 pub async fn notes_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<NoteRow>> {
-    let sql = format!(
-        "SELECT {NOTE_COLUMNS} FROM {NOTES}
-         WHERE owner_id = $1::uuid
-         ORDER BY pinned DESC, updated_at DESC, id DESC"
-    );
-    Ok(sqlx::query_as::<_, NoteRow>(&sql)
-        .bind(user_id)
-        .fetch_all(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, NoteRow>(sql(format!(
+        "SELECT {NOTE_COLUMNS} FROM {NOTES} \
+         WHERE owner_id = $1::uuid ORDER BY pinned DESC, updated_at DESC, id DESC"
+    )))
+    .bind(user_id)
+    .fetch_all(db.pool())
+    .await?)
 }
 
 pub async fn create_note(db: &Db, user_id: &str, title: &str, content: &str) -> ApiResult<NoteRow> {
-    let sql = format!(
-        "INSERT INTO {NOTES} (owner_id, title, content)
-         VALUES ($1::uuid, $2, $3)
-         RETURNING {NOTE_COLUMNS}"
-    );
-    Ok(sqlx::query_as::<_, NoteRow>(&sql)
-        .bind(user_id)
-        .bind(title)
-        .bind(content)
-        .fetch_one(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, NoteRow>(sql(format!(
+        "INSERT INTO {NOTES} (owner_id, title, content) \
+         VALUES ($1::uuid, $2, $3) RETURNING {NOTE_COLUMNS}"
+    )))
+    .bind(user_id)
+    .bind(title)
+    .bind(content)
+    .fetch_one(db.pool())
+    .await?)
 }
 
 /// 笔记更新字段；`None` 表示保持原值。
@@ -244,23 +246,21 @@ pub async fn update_note(
     id: i64,
     patch: NotePatch,
 ) -> ApiResult<Option<NoteRow>> {
-    let sql = format!(
-        "UPDATE {NOTES}
-         SET title = COALESCE($1, title),
-             content = COALESCE($2, content),
-             pinned = COALESCE($3, pinned),
-             updated_at = now()
-         WHERE id = $4 AND owner_id = $5::uuid
-         RETURNING {NOTE_COLUMNS}"
-    );
-    Ok(sqlx::query_as::<_, NoteRow>(&sql)
-        .bind(patch.title.as_deref())
-        .bind(patch.content.as_deref())
-        .bind(patch.pinned)
-        .bind(id)
-        .bind(user_id)
-        .fetch_optional(db.pool())
-        .await?)
+    Ok(sqlx::query_as::<_, NoteRow>(sql(format!(
+        "UPDATE {NOTES} \
+         SET title = COALESCE($1, title), \
+             content = COALESCE($2, content), \
+             pinned = COALESCE($3, pinned), \
+             updated_at = now() \
+         WHERE id = $4 AND owner_id = $5::uuid RETURNING {NOTE_COLUMNS}"
+    )))
+    .bind(patch.title.as_deref())
+    .bind(patch.content.as_deref())
+    .bind(patch.pinned)
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(db.pool())
+    .await?)
 }
 
 pub async fn delete_note(db: &Db, user_id: &str, id: i64) -> ApiResult<bool> {

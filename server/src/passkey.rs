@@ -284,7 +284,7 @@ fn verify_signature(
             .map_err(|_| ApiError::bad_request("公钥无效"))?;
             let sig = RsaSignature::try_from(signature)
                 .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
-            RsaKey::<rsa::sha2::Sha256>::new(key)
+            RsaKey::<Sha256>::new(key)
                 .verify(signed, &sig)
                 .map_err(|_| ApiError::unauthorized("签名校验失败"))
         }
