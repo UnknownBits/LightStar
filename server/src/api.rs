@@ -1,4 +1,5 @@
 use axum::extract::{Path, State};
+use axum::http::header::USER_AGENT;
 use axum::http::HeaderMap;
 use axum::Json;
 use serde::Deserialize;
@@ -80,10 +81,57 @@ async fn build_session(
     })
 }
 
+/// 从 User-Agent 解析一个可读的设备描述（只保存解析结果，不保存原始 UA）。
+fn device_label(headers: &HeaderMap) -> String {
+    let ua = headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+
+    let os = if ua.contains("iPhone") {
+        "iPhone"
+    } else if ua.contains("iPad") {
+        "iPad"
+    } else if ua.contains("Android") {
+        "Android"
+    } else if ua.contains("Windows") {
+        "Windows"
+    } else if ua.contains("Mac OS X") || ua.contains("Macintosh") {
+        "macOS"
+    } else if ua.contains("Linux") {
+        "Linux"
+    } else {
+        ""
+    };
+
+    // 顺序重要：Edge / Opera 的 UA 也包含 Chrome。
+    let browser = if ua.contains("Edg/") {
+        "Edge"
+    } else if ua.contains("OPR/") || ua.contains("Opera") {
+        "Opera"
+    } else if ua.contains("Firefox/") {
+        "Firefox"
+    } else if ua.contains("Chrome/") || ua.contains("CriOS/") {
+        "Chrome"
+    } else if ua.contains("Safari/") {
+        "Safari"
+    } else {
+        ""
+    };
+
+    match (browser.is_empty(), os.is_empty()) {
+        (false, false) => format!("{browser} · {os}"),
+        (false, true) => browser.to_string(),
+        (true, false) => os.to_string(),
+        (true, true) => "未知设备".to_string(),
+    }
+}
+
 /// 为用户建立服务端会话，返回需要下发的 Set-Cookie 响应头。
-async fn start_session(state: &AppState, user_id: &str) -> HeaderMap {
+async fn start_session(state: &AppState, user_id: &str, headers: &HeaderMap) -> HeaderMap {
     let sid = session::new_session_id();
-    state.sessions.create(&sid, user_id).await;
+    let device = device_label(headers);
+    state.sessions.create(&sid, user_id, &device).await;
     auth::session_cookie(&sid, state.cookie_secure)
 }
 
@@ -98,6 +146,7 @@ pub struct RegisterRequest {
 
 pub async fn register(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
     let email = normalize_email(&req.email)?;
@@ -124,7 +173,7 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    let headers = start_session(&state, &user.id).await;
+    let headers = start_session(&state, &user.id, &headers).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -137,6 +186,7 @@ pub struct LoginRequest {
 
 pub async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
     let email = req.email.trim().to_lowercase();
@@ -154,7 +204,7 @@ pub async fn login(
     }
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = start_session(&state, &user.id).await;
+    let headers = start_session(&state, &user.id, &headers).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -185,6 +235,42 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
             "passkeys": passkeys.len(),
         }
     })))
+}
+
+/// 当前账户的所有登录设备（有效会话）。
+pub async fn list_sessions(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> ApiResult<Json<Value>> {
+    let sessions = state.sessions.list_for_user(&user.id).await;
+    let list: Vec<Value> = sessions
+        .into_iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "device": s.device,
+                "created_at": s.created_at,
+                "last_seen": s.last_seen,
+                "current": s.id == user.session_id,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "sessions": list })))
+}
+
+/// 退出指定设备（吊销该会话）。当前设备请走 /auth/logout。
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if id == user.session_id {
+        return Err(ApiError::bad_request("不能退出当前设备，请使用退出登录"));
+    }
+    if !state.sessions.revoke_owned(&id, &user.id).await {
+        return Err(ApiError::not_found("设备不存在或已退出"));
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// 用户删除自己的账户及全部关联数据。需要密码验证。
@@ -230,6 +316,7 @@ pub async fn delete_me(
 pub async fn update_me(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(req): Json<UpdateUserRequest>,
 ) -> ApiResult<(HeaderMap, Json<Value>)> {
     let target = repo::user_by_id(&state.db, &user.id)
@@ -274,7 +361,7 @@ pub async fn update_me(
     // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。
     let headers = if email_changed {
         state.sessions.revoke_user(&user.id).await;
-        start_session(&state, &user.id).await
+        start_session(&state, &user.id, &headers).await
     } else {
         HeaderMap::new()
     };
@@ -448,6 +535,7 @@ pub async fn passkey_login_begin(
 
 pub async fn passkey_login_finish(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<FinishCredentialRequest>,
 ) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
     let flow = state
@@ -499,7 +587,7 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = start_session(&state, &user.id).await;
+    let headers = start_session(&state, &user.id, &headers).await;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }

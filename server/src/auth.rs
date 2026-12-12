@@ -17,10 +17,12 @@ use crate::state::AppState;
 /// 会话 Cookie 的名称。
 pub const SESSION_COOKIE: &str = "lightstar_session";
 
-/// 当前登录用户。只带用户 ID，其余信息由 handler 按需查库。
+/// 当前登录用户。只带用户 ID 与当前会话句柄，其余信息由 handler 按需查库。
 #[derive(Debug, Clone)]
 pub struct AuthUser {
     pub id: String,
+    /// 当前会话的公开句柄（不是 Cookie 中的会话 ID），用于在设备列表中标记「当前设备」。
+    pub session_id: String,
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -42,6 +44,7 @@ impl FromRequestParts<AppState> for AuthUser {
 
         Ok(AuthUser {
             id: session.user_id,
+            session_id: session.handle,
         })
     }
 }

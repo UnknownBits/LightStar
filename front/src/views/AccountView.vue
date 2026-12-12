@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
-import { ApiError, api } from '@/api'
+import { ApiError, api, type SessionView } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { describeWebAuthnError } from '@/utils/webauthn'
 
@@ -19,6 +19,10 @@ const saving = ref(false)
 const showDeleteConfirm = ref(false)
 const deletePassword = ref('')
 const deleting = ref(false)
+const sessions = ref<SessionView[]>([])
+const sessionsLoading = ref(false)
+const sessionsError = ref('')
+const revokingId = ref('')
 
 const profile = reactive({ name: '', email: '' })
 
@@ -37,6 +41,11 @@ const stats = computed(() => [
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
+}
+
+/** 设备时间戳来自服务端，单位是 Unix 秒。 */
+function formatTime(value?: number | null) {
+  return value ? new Date(value * 1000).toLocaleString() : '—'
 }
 
 function openProfile() {
@@ -98,6 +107,37 @@ async function removePasskey(id: string) {
     error.value = err instanceof ApiError ? err.message : '删除失败，请重试'
   }
 }
+
+async function loadSessions() {
+  sessionsLoading.value = true
+  sessionsError.value = ''
+  try {
+    sessions.value = (await api.sessions()).sessions
+  } catch (err) {
+    sessionsError.value = err instanceof ApiError ? err.message : '加载设备失败'
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function revokeDevice(id: string) {
+  notice.value = ''
+  sessionsError.value = ''
+  revokingId.value = id
+  try {
+    await api.revokeSession(id)
+    await loadSessions()
+    notice.value = '已退出该设备'
+  } catch (err) {
+    sessionsError.value = err instanceof ApiError ? err.message : '退出设备失败'
+  } finally {
+    revokingId.value = ''
+  }
+}
+
+watch(section, (value) => {
+  if (value === 'password') void loadSessions()
+})
 
 async function logout() {
   await auth.logout()
@@ -198,6 +238,44 @@ openProfile()
               <strong>{{ formatDate(auth.user?.created_at) }}</strong>
             </div>
             <p class="hint">如需重置密码，请联系管理员。</p>
+          </section>
+
+          <section class="panel">
+            <h2>我的设备</h2>
+            <p class="panel__desc">这些设备当前保持登录状态；退出后需要重新验证身份。</p>
+
+            <p v-if="sessionsLoading" class="hint">正在加载设备…</p>
+            <div v-else-if="sessionsError" class="alert" role="alert">{{ sessionsError }}</div>
+            <ul v-else-if="sessions.length" class="devices">
+              <li v-for="device in sessions" :key="device.id">
+                <div class="devices__info">
+                  <div class="devices__title">
+                    <strong>{{ device.device }}</strong>
+                    <span v-if="device.current" class="devices__badge">当前设备</span>
+                  </div>
+                  <small>
+                    最近活跃 {{ formatTime(device.last_seen) }} · 登录于 {{ formatTime(device.created_at) }}
+                  </small>
+                </div>
+                <UButton
+                  v-if="!device.current"
+                  type="danger"
+                  outline
+                  size="small"
+                  :disabled="revokingId === device.id"
+                  @click="revokeDevice(device.id)"
+                >
+                  {{ revokingId === device.id ? '退出中…' : '退出设备' }}
+                </UButton>
+              </li>
+            </ul>
+            <p v-else class="hint">暂无登录设备记录。</p>
+
+            <div class="panel__actions">
+              <UButton outline size="small" :disabled="sessionsLoading" @click="loadSessions">
+                {{ sessionsLoading ? '刷新中…' : '刷新设备列表' }}
+              </UButton>
+            </div>
           </section>
         </template>
 
@@ -343,6 +421,21 @@ openProfile()
 }
 .passkeys strong { display: block; color: var(--text); font-size: 13px; }
 .passkeys small { color: var(--text-muted); font-size: 11px; }
+
+.devices { display: flex; flex-direction: column; gap: 8px; list-style: none; }
+.devices li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+}
+.devices__info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.devices__title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.devices strong { color: var(--text); font-size: 13px; }
+.devices small { color: var(--text-muted); font-size: 11px; }
+.devices__badge {
+  padding: 2px 8px; border-radius: 999px;
+  background: var(--accent-10); color: var(--accent);
+  font-size: 11px; font-weight: 600;
+}
 
 .info-row {
   display: flex; align-items: center; justify-content: space-between;

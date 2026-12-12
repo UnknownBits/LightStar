@@ -120,7 +120,6 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cfg = Config::from_env()?;
-
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
     for origin in &cfg.extra_origins {
         allowed_origins.push(origin.as_str().trim_end_matches('/').to_string());
@@ -170,6 +169,8 @@ async fn main() -> anyhow::Result<()> {
             "/auth/me",
             get(api::me).patch(api::update_me).delete(api::delete_me),
         )
+        .route("/auth/sessions", get(api::list_sessions))
+        .route("/auth/sessions/{id}", delete(api::revoke_session))
         .route(
             "/passkeys/register/begin",
             post(api::passkey_register_begin),

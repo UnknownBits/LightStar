@@ -26,6 +26,14 @@ export interface SessionResponse {
   user: PublicUser
 }
 
+export interface SessionView {
+  id: string
+  device: string
+  created_at: number
+  last_seen: number
+  current: boolean
+}
+
 export interface PasskeyView {
   id: string
   label: string
@@ -109,6 +117,9 @@ export const api = {
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
+  sessions: () => request<{ sessions: SessionView[] }>('/auth/sessions'),
+  revokeSession: (id: string) =>
+    request<{ ok: boolean }>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateMe: (payload: { display_name?: string; email?: string }) =>
     request<{ ok: boolean; user: PublicUser }>('/auth/me', {
       method: 'PATCH',
