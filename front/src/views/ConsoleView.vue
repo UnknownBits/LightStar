@@ -39,7 +39,6 @@ const recentUsers = computed(() => users.value.slice(0, 6))
 const overviewCards = computed(() => [
   { label: '总用户数', value: users.value.length, tone: 'accent', icon: 'users' },
   { label: '近 7 天注册', value: users.value.filter((u) => isRecent(u.created_at)).length, tone: 'success', icon: 'star' },
-  { label: '有密码账户', value: users.value.filter((u) => u.has_password).length, tone: 'info', icon: 'key' },
   { label: '通行密钥账户', value: users.value.filter((u) => u.passkey_count > 0).length, tone: 'warning', icon: 'shield' },
 ])
 
@@ -143,9 +142,6 @@ onMounted(() => {
                     </template>
                     <template v-else-if="card.icon === 'star'">
                       <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>
-                    </template>
-                    <template v-else-if="card.icon === 'key'">
-                      <circle cx="8" cy="8" r="4"/><path d="m11 11 9 9M17 17l2-2M19 19l2-2"/>
                     </template>
                     <template v-else>
                       <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>
@@ -323,7 +319,6 @@ onMounted(() => {
 }
 .stat__icon svg { width: 18px; height: 18px; }
 .stat__icon--success { color: #10b981; background: rgba(16, 185, 129, .12); }
-.stat__icon--info { color: #0ea5e9; background: rgba(14, 165, 233, .12); }
 .stat__icon--warning { color: #f59e0b; background: rgba(245, 158, 11, .12); }
 .stat__label { color: var(--text); font-size: 13px; font-weight: 600; }
 .stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
