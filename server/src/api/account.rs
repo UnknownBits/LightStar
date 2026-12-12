@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 
 use super::common::{build_session, start_session};
 use crate::auth::{self, clear_session_headers, AuthUser};
-use crate::db::eq;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PasskeyView, PublicUser, SessionResponse};
 use crate::repo;
@@ -198,20 +197,9 @@ pub async fn delete_me(
         return Err(ApiError::unauthorized("密码不正确"));
     }
 
-    // 先吊销会话（fail-closed），再清理数据。
+    // 先吊销会话（fail-closed），再清理数据；通行密钥与笔记会随用户级联删除。
     state.sessions.revoke_user(&user.id).await?;
-    state
-        .db
-        .delete("user_passkeys", vec![("user_id".into(), eq(&user.id))])
-        .await?;
-    state
-        .db
-        .delete("user_notes", vec![("owner_id".into(), eq(&user.id))])
-        .await?;
-    state
-        .db
-        .delete("app_users", vec![("id".into(), eq(&user.id))])
-        .await?;
+    repo::delete_user(&state.db, &user.id).await?;
     Ok((clear_session_headers(), Json(json!({ "ok": true }))))
 }
 
@@ -232,40 +220,41 @@ pub async fn update_me(
         .await?
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
-    let mut patch = serde_json::Map::new();
+    let mut display_name: Option<String> = None;
     if let Some(name) = req.display_name {
         let name = name.trim();
         if name.is_empty() {
             return Err(ApiError::bad_request("昵称不能为空"));
         }
-        patch.insert(
-            "display_name".into(),
-            json!(name.chars().take(32).collect::<String>()),
-        );
+        display_name = Some(name.chars().take(32).collect());
     }
+
     let mut email_changed = false;
+    let mut new_email: Option<String> = None;
     if let Some(email) = req.email {
         let email = normalize_email(&email)?;
         if email != target.email {
             if repo::user_by_email(&state.db, &email).await?.is_some() {
                 return Err(ApiError::conflict("该邮箱已被注册"));
             }
-            patch.insert("email".into(), json!(email));
+            new_email = Some(email);
             email_changed = true;
         }
     }
-    if patch.is_empty() {
+    if display_name.is_none() && new_email.is_none() {
         return Err(ApiError::bad_request("没有需要更新的字段"));
     }
 
-    state
-        .db
-        .update::<Value>(
-            "app_users",
-            vec![("id".into(), eq(&user.id))],
-            Value::Object(patch),
-        )
-        .await?;
+    if !repo::update_user(
+        &state.db,
+        &user.id,
+        display_name.as_deref(),
+        new_email.as_deref(),
+    )
+    .await?
+    {
+        return Err(ApiError::unauthorized("账户不存在"));
+    }
 
     // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。
     let headers = if email_changed {

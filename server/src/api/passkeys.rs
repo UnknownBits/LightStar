@@ -251,7 +251,7 @@ pub async fn passkey_login_finish(
         row.sign_count.max(0) as u32,
     )?;
 
-    repo::update_passkey(&state.db, &row.id, &row.public_key, new_count as i64).await?;
+    repo::update_passkey(&state.db, &row.id, new_count as i64).await?;
 
     let user = repo::user_by_id(&state.db, &user_id)
         .await?

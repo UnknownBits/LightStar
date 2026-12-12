@@ -6,11 +6,20 @@
 
 ```bash
 cd server
-cp .env.example .env      # 填写 WB_ENDPOINT / WB_KEY
+cp .env.example .env      # 填写 DATABASE_URL（PostgreSQL 连接串）
 cargo run                 # http://127.0.0.1:8080/api/health
 ```
 
-凭据只保存在服务端的 `server/.env`（已被 `.gitignore` 排除），前端不得直连云数据库。
+用户、通行密钥与笔记都保存在 PostgreSQL 中，后端通过 `sqlx` 直连，启动时自动执行 `server/migrations/` 下的迁移。连接串只保存在服务端的 `server/.env`（已被 `.gitignore` 排除），前端不接触任何数据库信息。
+
+建库示例（在目标 PostgreSQL 中执行，密码自行替换）：
+
+```sql
+CREATE ROLE lightstar_app LOGIN PASSWORD 'change-me';
+CREATE DATABASE lightstar OWNER lightstar_app;
+```
+
+对应的 `DATABASE_URL` 形如 `postgres://lightstar_app:change-me@127.0.0.1:5432/lightstar?sslmode=disable`；生产环境请按实际开启 TLS（如 `sslmode=require`）。
 
 ### 前端（Vue 3 / Vite）
 

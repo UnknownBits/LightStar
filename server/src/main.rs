@@ -33,8 +33,7 @@ use crate::state::AppState;
 
 struct Config {
     port: u16,
-    wb_endpoint: String,
-    wb_key: String,
+    database_url: String,
     rp_id: String,
     rp_origin: Url,
     rp_name: String,
@@ -46,10 +45,8 @@ struct Config {
 
 impl Config {
     fn from_env() -> anyhow::Result<Self> {
-        let wb_endpoint = std::env::var("WB_ENDPOINT")
-            .map_err(|_| anyhow::anyhow!("缺少环境变量 WB_ENDPOINT（云服务 endpoint）"))?;
-        let wb_key = std::env::var("WB_KEY")
-            .map_err(|_| anyhow::anyhow!("缺少环境变量 WB_KEY（云服务 publishable key）"))?;
+        let database_url = std::env::var("DATABASE_URL")
+            .map_err(|_| anyhow::anyhow!("缺少环境变量 DATABASE_URL（PostgreSQL 连接串）"))?;
 
         let rp_id = std::env::var("RP_ID").unwrap_or_else(|_| "localhost".to_string());
         let rp_origin = std::env::var("RP_ORIGIN")
@@ -67,8 +64,7 @@ impl Config {
                 .ok()
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(8080),
-            wb_endpoint,
-            wb_key,
+            database_url,
             rp_id,
             rp_origin,
             rp_name: std::env::var("RP_NAME").unwrap_or_else(|_| "LightStar 社区".to_string()),
@@ -139,6 +135,16 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let cfg = Config::from_env()?;
+
+    // 数据库连接失败直接拒绝启动，避免带着坏配置对外服务。
+    let db = Db::connect(&cfg.database_url)
+        .await
+        .map_err(|err| anyhow::anyhow!("连接 PostgreSQL 失败（DATABASE_URL）：{err}"))?;
+    db.migrate()
+        .await
+        .map_err(|err| anyhow::anyhow!("执行数据库迁移失败：{err}"))?;
+    tracing::info!("PostgreSQL 已连接，表结构已就绪");
+
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
     for origin in &cfg.extra_origins {
         allowed_origins.push(origin.as_str().trim_end_matches('/').to_string());
@@ -185,7 +191,7 @@ async fn main() -> anyhow::Result<()> {
     );
 
     let state = AppState {
-        db: Db::new(cfg.wb_endpoint.clone(), cfg.wb_key.clone()),
+        db,
         flows: Arc::new(flows),
         sessions: Arc::new(sessions),
         cookie_secure: cfg.cookie_secure,
@@ -278,8 +284,8 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .expect(".env.example 语法错误：含空格的值必须加引号");
         assert!(
-            entries.iter().any(|(key, _)| key == "WB_ENDPOINT"),
-            "示例配置应包含 WB_ENDPOINT"
+            entries.iter().any(|(key, _)| key == "DATABASE_URL"),
+            "示例配置应包含 DATABASE_URL"
         );
     }
 }

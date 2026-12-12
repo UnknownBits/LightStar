@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct UserRow {
     pub id: String,
     pub email: String,
@@ -13,7 +13,7 @@ pub struct UserRow {
     pub last_login_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct PasskeyRow {
     pub id: String,
     pub user_id: String,
@@ -28,7 +28,7 @@ pub struct PasskeyRow {
     pub last_used_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct NoteRow {
     pub id: i64,
     pub owner_id: String,

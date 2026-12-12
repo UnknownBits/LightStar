@@ -60,4 +60,36 @@ impl From<serde_json::Error> for ApiError {
     }
 }
 
+impl From<sqlx::Error> for ApiError {
+    fn from(err: sqlx::Error) -> Self {
+        if let Some(db_err) = err.as_database_error() {
+            if db_err.is_unique_violation() {
+                return ApiError::conflict("该记录已存在");
+            }
+            if db_err.is_foreign_key_violation() {
+                return ApiError::bad_request("关联的数据不存在");
+            }
+            match db_err.code().as_deref() {
+                Some("42P01") => {
+                    return ApiError::internal("数据表不存在，请先完成数据库初始化");
+                }
+                Some("42501") => return ApiError::internal("数据库权限不足"),
+                _ => {}
+            }
+        }
+
+        match err {
+            sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "database_unavailable",
+                "数据库暂时不可用，请稍后重试",
+            ),
+            other => {
+                tracing::error!(error = %other, "数据库操作失败");
+                ApiError::internal("数据库请求失败")
+            }
+        }
+    }
+}
+
 pub type ApiResult<T> = Result<T, ApiError>;

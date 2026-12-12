@@ -5,10 +5,10 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{self, AuthUser};
+use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::models::NoteRow;
-use crate::repo;
+use crate::repo::{self, NotePatch};
 use crate::state::AppState;
 
 #[derive(Deserialize)]
@@ -59,29 +59,25 @@ pub async fn update_note(
     Path(id): Path<i64>,
     Json(req): Json<UpdateNoteRequest>,
 ) -> ApiResult<Json<NoteRow>> {
-    let mut patch = serde_json::Map::new();
+    let mut patch = NotePatch::default();
     if let Some(title) = req.title {
         let title = title.trim().to_string();
         if title.is_empty() {
             return Err(ApiError::bad_request("标题不能为空"));
         }
-        patch.insert("title".into(), json!(title));
+        patch.title = Some(title);
     }
     if let Some(content) = req.content {
-        patch.insert(
-            "content".into(),
-            json!(content.chars().take(20_000).collect::<String>()),
-        );
+        patch.content = Some(content.chars().take(20_000).collect());
     }
     if let Some(pinned) = req.pinned {
-        patch.insert("pinned".into(), json!(pinned));
+        patch.pinned = Some(pinned);
     }
-    if patch.is_empty() {
+    if patch.title.is_none() && patch.content.is_none() && patch.pinned.is_none() {
         return Err(ApiError::bad_request("没有需要更新的字段"));
     }
-    patch.insert("updated_at".into(), json!(auth::now_iso()));
 
-    repo::update_note(&state.db, &user.id, id, Value::Object(patch))
+    repo::update_note(&state.db, &user.id, id, patch)
         .await?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("笔记不存在"))

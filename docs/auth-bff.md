@@ -47,10 +47,17 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
    是否为当前设备）；`DELETE /api/auth/sessions/{id}` 可退出其他设备。当前设备只能走
    `logout`，避免误伤正在使用的会话。
 
+## 用户数据存储
+
+用户、通行密钥与笔记保存在 PostgreSQL 中，后端用 `sqlx` 直连（连接串来自服务端 `.env` 的 `DATABASE_URL`）。启动时自动执行 `server/migrations/` 下的迁移，表结构或数据库不可用会拒绝启动。旧的 WorkBuddy 云 PostgREST 接口已完全移除。
+
 ## 代码位置
 
 | 文件 | 职责 |
 | --- | --- |
+| `server/src/db.rs` | PostgreSQL 连接池与启动迁移 |
+| `server/src/repo.rs` | 用户、通行密钥、笔记的 SQL 读写 |
+| `server/migrations/` | 数据库表结构迁移 |
 | `server/src/session/` | `SessionStore`：`mod.rs` 对外入口，`memory.rs` / `redis.rs` 双后端，含单元与 Redis 集成测试 |
 | `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
 | `server/src/redis_conn.rs` | 共享 Redis 连接，启动时 `PING` 验活 |
