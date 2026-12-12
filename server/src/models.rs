@@ -18,10 +18,22 @@ pub struct PasskeyRow {
     pub id: String,
     pub user_id: String,
     pub label: String,
-    pub public_key: String,
+    /// COSE_Key 原始 CBOR 字节（库里是 BYTEA）
+    pub public_key: Vec<u8>,
+    /// COSE 算法标识：-7 = ES256，-257 = RS256
+    pub alg: i16,
     pub sign_count: i64,
     #[serde(default)]
     pub transports: Option<String>,
+    /// 认证器型号；NULL 表示认证器未提供（全零 AAGUID）
+    #[serde(default)]
+    pub aaguid: Option<String>,
+    /// 凭证是否允许备份（可同步到云端）
+    #[serde(default)]
+    pub backup_eligible: Option<bool>,
+    /// 凭证当前是否已备份
+    #[serde(default)]
+    pub backup_state: Option<bool>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]

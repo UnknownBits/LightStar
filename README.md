@@ -56,3 +56,16 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 - 注册后用邮箱登录，进入「账户」页添加通行密钥，之后可在登录页选择「使用通行密钥登录」。
 - 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
 - 服务端强制校验认证器数据中的 UV 标志：认证器必须支持 PIN、指纹或面容等用户验证。
+
+### 通行密钥存储与审计
+
+- `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
+- `aaguid`、`backup_eligible`、`backup_state` 记录认证器型号与备份状态；`backup_state` 在每次登录时刷新，反映凭证是否已被同步到云端。
+- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered` 与 `passkey_deleted`。
+- 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作。
+
+运行 PostgreSQL 集成测试（会创建临时用户并在结束时删除，需显式指定库地址）：
+
+```bash
+LIGHTSTAR_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/lightstar cargo test repo_
+```

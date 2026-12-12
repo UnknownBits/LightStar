@@ -7,7 +7,7 @@
 //!
 //! 参考规范：W3C Web Authentication Level 2。
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use ciborium::value::Value as Cbor;
 use p256::ecdsa::signature::Verifier as _;
@@ -15,13 +15,17 @@ use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256Key};
 use rand::RngCore;
 use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey as RsaKey};
 use rsa::RsaPublicKey;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::error::{ApiError, ApiResult};
 
 pub const FLAG_UP: u8 = 0x01;
 pub const FLAG_UV: u8 = 0x04;
+/// 凭证是否允许备份（可同步到云端）。WebAuthn L3 的 BE 标志。
+pub const FLAG_BE: u8 = 0x08;
+/// 凭证当前是否已备份。WebAuthn L3 的 BS 标志；BS 为 1 时 BE 必须为 1。
+pub const FLAG_BS: u8 = 0x10;
 pub const FLAG_AT: u8 = 0x40;
 
 /// 生成新的随机挑战（32 字节，base64url 无填充）。
@@ -83,6 +87,18 @@ struct AuthData<'a> {
     cose_key: Option<Vec<u8>>,
     /// 参与签名的部分：rpIdHash | flags | signCount（注册时为整段，认证时不含扩展数据）
     raw: &'a [u8],
+}
+
+impl AuthData<'_> {
+    /// 认证器是否声明「凭证可被备份」（例如同步到 iCloud 钥匙串 / Google 密码管理器）。
+    fn backup_eligible(&self) -> bool {
+        self.flags & FLAG_BE != 0
+    }
+
+    /// 凭证当前是否已经备份。规范要求 BS=1 时 BE 必须为 1，这里按「两者都置位」判定。
+    fn backup_state(&self) -> bool {
+        self.flags & FLAG_BS != 0 && self.backup_eligible()
+    }
 }
 
 fn parse_auth_data(bytes: &[u8]) -> ApiResult<AuthData<'_>> {
@@ -155,10 +171,11 @@ fn check_rp_id(hash: &[u8], rp_id: &str) -> ApiResult<()> {
 
 // ------------------------------------------------------------------ COSE
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StoredKey {
-    /// COSE_Key 的 base64（标准编码）
-    pub cose: String,
+/// 已持久化的公钥凭证。公钥以 COSE_Key 原始字节保存，不再做 base64/JSON 包裹。
+#[derive(Debug, Clone)]
+pub struct PublicKey {
+    /// COSE_Key 原始 CBOR 字节（数据库里是 BYTEA）
+    pub cose: Vec<u8>,
     /// COSE 算法标识，-7 = ES256，-257 = RS256
     pub alg: i64,
 }
@@ -200,7 +217,12 @@ fn cose_algorithm(cose: &Cbor) -> ApiResult<i64> {
     }
 }
 
-fn verify_signature(cose_bytes: &[u8], signed: &[u8], signature: &[u8]) -> ApiResult<()> {
+fn verify_signature(
+    cose_bytes: &[u8],
+    signed: &[u8],
+    signature: &[u8],
+    expected_alg: i64,
+) -> ApiResult<()> {
     let cose: Cbor = ciborium::de::from_reader(cose_bytes)
         .map_err(|e| ApiError::bad_request(format!("COSE 公钥解析失败：{e}")))?;
     let map = match &cose {
@@ -208,6 +230,12 @@ fn verify_signature(cose_bytes: &[u8], signed: &[u8], signature: &[u8]) -> ApiRe
         _ => return Err(ApiError::bad_request("COSE 公钥格式不正确")),
     };
     let alg = cose_algorithm(&cose)?;
+    // 数据库单独存了 alg 列：与公钥自描述的算法不一致说明数据错位，必须失败而不是猜。
+    if alg != expected_alg {
+        return Err(ApiError::internal(format!(
+            "公钥算法不一致：记录为 {expected_alg}，公钥声明 {alg}"
+        )));
+    }
 
     match alg {
         -7 => {
@@ -266,9 +294,17 @@ fn verify_signature(cose_bytes: &[u8], signed: &[u8], signature: &[u8]) -> ApiRe
 
 pub struct RegisteredCredential {
     pub credential_id: String,
-    pub key: StoredKey,
+    /// COSE_Key 原始 CBOR 字节
+    pub public_key: Vec<u8>,
+    /// COSE 算法标识
+    pub alg: i64,
     pub sign_count: u32,
-    pub aaguid: String,
+    /// 认证器型号；全零 AAGUID 表示未提供，落库为 NULL。
+    pub aaguid: Option<uuid::Uuid>,
+    /// 是否允许备份（同步到云端）
+    pub backup_eligible: bool,
+    /// 当前是否已备份
+    pub backup_state: bool,
 }
 
 /// 校验注册响应，返回可持久化的凭证。
@@ -334,33 +370,42 @@ pub fn verify_registration(
 
     Ok(RegisteredCredential {
         credential_id: b64url(&credential_id),
-        key: StoredKey {
-            cose: STANDARD.encode(&cose_bytes),
-            alg,
-        },
+        public_key: cose_bytes,
+        alg,
         sign_count: auth_data.sign_count,
-        aaguid: auth_data
-            .aaguid
-            .map(|a| hex_string(&a))
-            .unwrap_or_else(|| "-".to_string()),
+        aaguid: auth_data.aaguid.and_then(aaguid_uuid),
+        backup_eligible: auth_data.backup_eligible(),
+        backup_state: auth_data.backup_state(),
     })
 }
 
-fn hex_string(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+/// 16 字节 AAGUID → UUID。全零表示认证器未提供型号（attestation = none 时常见），返回 None。
+fn aaguid_uuid(bytes: [u8; 16]) -> Option<uuid::Uuid> {
+    if bytes.iter().all(|b| *b == 0) {
+        return None;
+    }
+    Some(uuid::Uuid::from_bytes(bytes))
 }
 
 // ------------------------------------------------------------------ 认证
 
-/// 校验断言响应，返回新的签名计数器。
+/// 一次成功断言的产物。
+pub struct AssertionOutcome {
+    /// 认证器返回的新计数器（同步型凭证恒为 0）
+    pub sign_count: u32,
+    /// 本次断言时凭证是否处于「已备份」状态；用于持续反映同步状态变化。
+    pub backup_state: bool,
+}
+
+/// 校验断言响应，返回新的签名计数器与备份状态。
 pub fn verify_assertion(
     credential: &serde_json::Value,
     expected_challenge: &str,
     allowed_origins: &[String],
     rp_id: &str,
-    stored: &StoredKey,
+    stored: &PublicKey,
     stored_count: u32,
-) -> ApiResult<u32> {
+) -> ApiResult<AssertionOutcome> {
     let response = credential
         .get("response")
         .ok_or_else(|| ApiError::bad_request("凭证缺少 response"))?;
@@ -397,17 +442,18 @@ pub fn verify_assertion(
     let mut signed = auth_data.raw.to_vec();
     signed.extend_from_slice(&client_data_hash);
 
-    let cose_bytes = STANDARD
-        .decode(stored.cose.as_bytes())
-        .map_err(|e| ApiError::internal(format!("存储的公钥损坏：{e}")))?;
-    verify_signature(&cose_bytes, &signed, &signature)?;
+    // 公钥已经是原始字节，直接验签，不再经过 base64 解码。
+    verify_signature(&stored.cose, &signed, &signature, stored.alg)?;
 
     // 计数器回退检查：备份型通行密钥计数器恒为 0，此时跳过比较。
     if stored_count != 0 && auth_data.sign_count != 0 && auth_data.sign_count <= stored_count {
         return Err(ApiError::unauthorized("检测到计数器异常，可能是克隆的凭证"));
     }
 
-    Ok(auth_data.sign_count)
+    Ok(AssertionOutcome {
+        sign_count: auth_data.sign_count,
+        backup_state: auth_data.backup_state(),
+    })
 }
 
 // ------------------------------------------------------------------ 选项构造
@@ -503,12 +549,22 @@ mod tests {
         key: &SigningKey,
         flags: u8,
     ) -> serde_json::Value {
+        registration_response_full(challenge, key, flags, [0u8; 16])
+    }
+
+    /// 可自定义 flags 与 AAGUID 的注册响应，用于验证元数据解析。
+    fn registration_response_full(
+        challenge: &str,
+        key: &SigningKey,
+        flags: u8,
+        aaguid: [u8; 16],
+    ) -> serde_json::Value {
         let rp_hash = Sha256::digest(RP_ID.as_bytes());
         let mut auth_data = Vec::new();
         auth_data.extend_from_slice(&rp_hash);
         auth_data.push(flags);
         auth_data.extend_from_slice(&0u32.to_be_bytes());
-        auth_data.extend_from_slice(&[0u8; 16]); // aaguid
+        auth_data.extend_from_slice(&aaguid);
         let cred_id = b"test-credential-id-0001";
         auth_data.extend_from_slice(&(cred_id.len() as u16).to_be_bytes());
         auth_data.extend_from_slice(cred_id);
@@ -568,6 +624,14 @@ mod tests {
         })
     }
 
+    /// 把注册结果转成「已存储的公钥」，模拟从数据库 BYTEA 读出。
+    fn public_key_of(cred: &RegisteredCredential) -> PublicKey {
+        PublicKey {
+            cose: cred.public_key.clone(),
+            alg: cred.alg,
+        }
+    }
+
     #[test]
     fn registration_and_assertion_roundtrip() {
         let key = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
@@ -577,13 +641,54 @@ mod tests {
         let cred = registration_response(&challenge, &key);
         let verified = verify_registration(&cred, &challenge, &origins, RP_ID).unwrap();
         assert_eq!(verified.credential_id, b64url(b"test-credential-id-0001"));
-        assert_eq!(verified.key.alg, -7);
+        assert_eq!(verified.alg, -7);
         assert_eq!(verified.sign_count, 0);
+        assert!(!verified.public_key.is_empty(), "必须拿到原始 COSE 字节");
+        // 测试夹具的 AAGUID 全零，应被视为「未提供」。
+        assert!(verified.aaguid.is_none());
 
+        let stored = public_key_of(&verified);
         let assertion = assertion_response(&challenge, &key, 1);
-        let count =
-            verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).unwrap();
-        assert_eq!(count, 1);
+        let outcome =
+            verify_assertion(&assertion, &challenge, &origins, RP_ID, &stored, 0).unwrap();
+        assert_eq!(outcome.sign_count, 1);
+    }
+
+    #[test]
+    fn records_backup_flags_and_aaguid() {
+        let key = SigningKey::from_bytes(&[13u8; 32].into()).unwrap();
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+        let aaguid = [
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
+            0xcd, 0xef,
+        ];
+
+        // BE + BS：可备份且已备份（典型同步型通行密钥）。
+        let synced = registration_response_full(
+            &challenge,
+            &key,
+            FLAG_UP | FLAG_UV | FLAG_AT | FLAG_BE | FLAG_BS,
+            aaguid,
+        );
+        let verified = verify_registration(&synced, &challenge, &origins, RP_ID).unwrap();
+        assert!(verified.backup_eligible);
+        assert!(verified.backup_state);
+        let uuid = verified.aaguid.expect("非全零 AAGUID 应被保留");
+        assert_eq!(uuid.as_u128(), u128::from_be_bytes(aaguid));
+
+        // 只有 BE：允许备份但尚未备份（设备本地凭证）。
+        let local_challenge = new_challenge();
+        let local = registration_response_full(
+            &local_challenge,
+            &key,
+            FLAG_UP | FLAG_UV | FLAG_AT | FLAG_BE,
+            [0u8; 16],
+        );
+        let verified =
+            verify_registration(&local, &local_challenge, &origins, RP_ID).expect("同源数据应通过");
+        assert!(verified.backup_eligible);
+        assert!(!verified.backup_state);
     }
 
     #[test]
@@ -610,7 +715,7 @@ mod tests {
                 &challenge,
                 &origins,
                 RP_ID,
-                &verified.key,
+                &public_key_of(&verified),
                 0
             )
             .is_err(),
@@ -618,10 +723,16 @@ mod tests {
         );
 
         let assertion = assertion_response(&challenge, &key, 1);
-        assert_eq!(
-            verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).unwrap(),
-            1
-        );
+        let outcome = verify_assertion(
+            &assertion,
+            &challenge,
+            &origins,
+            RP_ID,
+            &public_key_of(&verified),
+            0,
+        )
+        .unwrap();
+        assert_eq!(outcome.sign_count, 1);
     }
 
     #[test]
@@ -650,14 +761,30 @@ mod tests {
         let bad = b64url(&[0u8; 64]);
         assertion["response"]["signature"] = serde_json::json!(bad);
         assert!(
-            verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).is_err(),
+            verify_assertion(
+                &assertion,
+                &challenge,
+                &origins,
+                RP_ID,
+                &public_key_of(&verified),
+                0
+            )
+            .is_err(),
             "签名被篡改必须被拒绝"
         );
 
         // 签名计数器回退
         let replay = assertion_response(&challenge, &key, 1);
         assert!(
-            verify_assertion(&replay, &challenge, &origins, RP_ID, &verified.key, 5).is_err(),
+            verify_assertion(
+                &replay,
+                &challenge,
+                &origins,
+                RP_ID,
+                &public_key_of(&verified),
+                5
+            )
+            .is_err(),
             "计数器回退必须被拒绝"
         );
     }

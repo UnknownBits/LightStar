@@ -13,7 +13,7 @@ use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::flow::FlowState;
 use crate::models::{PasskeyRow, PasskeyView, SessionResponse};
-use crate::passkey::{self, StoredKey};
+use crate::passkey::{self, PublicKey};
 use crate::repo;
 use crate::state::AppState;
 
@@ -128,20 +128,70 @@ pub async fn passkey_register_finish(
         .map(|s| s.chars().take(40).collect::<String>())
         .unwrap_or_else(|| "我的通行密钥".to_string());
 
-    let public_key = serde_json::to_string(&verified.key)?;
+    let public_key = verified.public_key;
     let row = repo::insert_passkey(
         &state.db,
-        &verified.credential_id,
-        &user.id,
-        &label,
-        &public_key,
-        verified.sign_count as i64,
-        transports_of(&req.credential).as_deref(),
+        repo::NewPasskey {
+            id: &verified.credential_id,
+            user_id: &user.id,
+            label: &label,
+            public_key: &public_key,
+            alg: verified.alg as i16,
+            sign_count: verified.sign_count as i64,
+            transports: transports_of(&req.credential).as_deref(),
+            aaguid: verified.aaguid.map(|uuid| uuid.to_string()),
+            backup_eligible: verified.backup_eligible,
+            backup_state: verified.backup_state,
+        },
     )
     .await?;
 
-    tracing::info!(user = %user.id, aaguid = %verified.aaguid, alg = verified.key.alg, "已注册通行密钥");
+    tracing::info!(
+        user = %user.id,
+        credential = %verified.credential_id,
+        aaguid = ?verified.aaguid,
+        alg = verified.alg,
+        backup_eligible = verified.backup_eligible,
+        backup_state = verified.backup_state,
+        "已注册通行密钥"
+    );
+    audit_or_warn(
+        &state,
+        Some(&user.id),
+        repo::AUDIT_PASSKEY_REGISTERED,
+        Some(&verified.credential_id),
+        json!({
+            "label": &row.label,
+            "alg": verified.alg,
+            "aaguid": verified.aaguid.map(|uuid| uuid.to_string()),
+            "backup_eligible": verified.backup_eligible,
+            "backup_state": verified.backup_state,
+            "transports": &row.transports,
+        }),
+    )
+    .await;
+
     Ok(Json(PasskeyView::from(&row)))
+}
+
+/// 审计写入失败不影响主流程：业务已经成功，丢审计比丢用户操作更好。
+/// 但必须留下错误日志，否则审计会被静默降级成「有时有、有时没有」。
+async fn audit_or_warn(
+    state: &AppState,
+    actor_id: Option<&str>,
+    event: &str,
+    target_id: Option<&str>,
+    detail: Value,
+) {
+    if let Err(err) = repo::audit(&state.db, actor_id, event, target_id, detail).await {
+        tracing::error!(
+            actor = ?actor_id,
+            event = %event,
+            target = ?target_id,
+            error = %err.message,
+            "写入审计日志失败"
+        );
+    }
 }
 
 #[derive(Deserialize)]
@@ -239,10 +289,12 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::unauthorized("凭证不存在或不属于该账户"))?;
     let user_id = row.user_id.clone();
 
-    let stored: StoredKey = serde_json::from_str(&row.public_key)
-        .map_err(|e| ApiError::internal(format!("凭证数据损坏：{e}")))?;
+    let stored = PublicKey {
+        cose: row.public_key.clone(),
+        alg: row.alg as i64,
+    };
 
-    let new_count = passkey::verify_assertion(
+    let outcome = passkey::verify_assertion(
         &req.credential,
         &challenge,
         &state.allowed_origins,
@@ -251,7 +303,14 @@ pub async fn passkey_login_finish(
         row.sign_count.max(0) as u32,
     )?;
 
-    repo::update_passkey(&state.db, &row.id, new_count as i64).await?;
+    // 同步型凭证的备份状态可能在两次登录之间变化，登录时顺手刷新。
+    repo::update_passkey(
+        &state.db,
+        &row.id,
+        outcome.sign_count as i64,
+        Some(outcome.backup_state),
+    )
+    .await?;
 
     let user = repo::user_by_id(&state.db, &user_id)
         .await?
@@ -283,9 +342,10 @@ pub async fn delete_passkey(
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let rows = repo::passkeys_for_user(&state.db, &user.id).await?;
-    if !rows.iter().any(|r| r.id == id) {
-        return Err(ApiError::not_found("通行密钥不存在"));
-    }
+    let target = rows
+        .iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| ApiError::not_found("通行密钥不存在"))?;
 
     if rows.len() <= 1 {
         let has_password = repo::user_by_id(&state.db, &user.id)
@@ -302,5 +362,21 @@ pub async fn delete_passkey(
     if !repo::delete_passkey(&state.db, &id, &user.id).await? {
         return Err(ApiError::not_found("通行密钥不存在"));
     }
+
+    audit_or_warn(
+        &state,
+        Some(&user.id),
+        repo::AUDIT_PASSKEY_DELETED,
+        Some(&id),
+        json!({
+            "label": &target.label,
+            "aaguid": &target.aaguid,
+            "backup_state": target.backup_state,
+            // 删掉的是不是最后一枚可用凭证，便于事后判断风险
+            "remaining": rows.len().saturating_sub(1),
+        }),
+    )
+    .await;
+
     Ok(Json(json!({ "ok": true })))
 }

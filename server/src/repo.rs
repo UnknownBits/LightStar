@@ -10,20 +10,27 @@ const PASSKEYS: &str = "user_passkeys";
 const NOTES: &str = "user_notes";
 
 // 时间列在库里是 timestamptz，读出来统一转成前端使用的 ISO 8601 字符串。
+// 用户相关 ID 在库里是 UUID，读出来转成 String 交给 Rust / HTTP 层。
+// 写回时用 $n::uuid（与 aaguid 的写法一致），因此 Rust 侧无需引入 sqlx 的 uuid feature。
 const USER_COLUMNS: &str = r#"
-    id, email, display_name, password_hash,
+    id::text AS id, email, display_name, password_hash,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
     to_char(last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at
 "#;
 
 const PASSKEY_COLUMNS: &str = r#"
-    id, user_id, label, public_key, sign_count, transports,
+    id, user_id::text AS user_id, label, public_key, alg, sign_count, transports,
+    aaguid::text AS aaguid, backup_eligible, backup_state,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
     to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_used_at
 "#;
 
+/// 审计事件名。集中定义，避免各处拼写漂移。
+pub const AUDIT_PASSKEY_REGISTERED: &str = "passkey_registered";
+pub const AUDIT_PASSKEY_DELETED: &str = "passkey_deleted";
+
 const NOTE_COLUMNS: &str = r#"
-    id, owner_id, title, content, pinned,
+    id, owner_id::text AS owner_id, title, content, pinned,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
     to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at
 "#;
@@ -37,7 +44,7 @@ pub async fn user_by_email(db: &Db, email: &str) -> ApiResult<Option<UserRow>> {
 }
 
 pub async fn user_by_id(db: &Db, id: &str) -> ApiResult<Option<UserRow>> {
-    let sql = format!("SELECT {USER_COLUMNS} FROM {USERS} WHERE id = $1 LIMIT 1");
+    let sql = format!("SELECT {USER_COLUMNS} FROM {USERS} WHERE id = $1::uuid LIMIT 1");
     Ok(sqlx::query_as::<_, UserRow>(&sql)
         .bind(id)
         .fetch_optional(db.pool())
@@ -52,7 +59,7 @@ pub async fn create_user(
 ) -> ApiResult<UserRow> {
     let sql = format!(
         "INSERT INTO {USERS} (id, email, display_name, password_hash)
-         VALUES ($1, $2, $3, $4)
+         VALUES ($1::uuid, $2, $3, $4)
          RETURNING {USER_COLUMNS}"
     );
     Ok(sqlx::query_as::<_, UserRow>(&sql)
@@ -65,7 +72,7 @@ pub async fn create_user(
 }
 
 pub async fn touch_login(db: &Db, id: &str) -> ApiResult<()> {
-    sqlx::query("UPDATE app_users SET last_login_at = now() WHERE id = $1")
+    sqlx::query("UPDATE app_users SET last_login_at = now() WHERE id = $1::uuid")
         .bind(id)
         .execute(db.pool())
         .await?;
@@ -75,7 +82,7 @@ pub async fn touch_login(db: &Db, id: &str) -> ApiResult<()> {
 pub async fn passkeys_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<PasskeyRow>> {
     let sql = format!(
         "SELECT {PASSKEY_COLUMNS} FROM {PASSKEYS}
-         WHERE user_id = $1
+         WHERE user_id = $1::uuid
          ORDER BY created_at ASC, id ASC"
     );
     Ok(sqlx::query_as::<_, PasskeyRow>(&sql)
@@ -92,64 +99,115 @@ pub async fn passkey_by_id(db: &Db, credential_id: &str) -> ApiResult<Option<Pas
         .await?)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn insert_passkey(
-    db: &Db,
-    id: &str,
-    user_id: &str,
-    label: &str,
-    public_key: &str,
-    sign_count: i64,
-    transports: Option<&str>,
-) -> ApiResult<PasskeyRow> {
+/// 新建通行密钥所需的字段。
+pub struct NewPasskey<'a> {
+    pub id: &'a str,
+    pub user_id: &'a str,
+    pub label: &'a str,
+    /// COSE_Key 原始字节
+    pub public_key: &'a [u8],
+    pub alg: i16,
+    pub sign_count: i64,
+    pub transports: Option<&'a str>,
+    /// 认证器型号（UUID 文本）；NULL 表示未提供
+    pub aaguid: Option<String>,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+}
+
+pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<PasskeyRow> {
     let sql = format!(
         "INSERT INTO {PASSKEYS}
-            (id, user_id, label, public_key, sign_count, transports)
-         VALUES ($1, $2, $3, $4, $5, $6)
+            (id, user_id, label, public_key, alg, sign_count, transports,
+             aaguid, backup_eligible, backup_state)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9, $10)
          RETURNING {PASSKEY_COLUMNS}"
     );
     Ok(sqlx::query_as::<_, PasskeyRow>(&sql)
-        .bind(id)
-        .bind(user_id)
-        .bind(label)
-        .bind(public_key)
-        .bind(sign_count)
-        .bind(transports)
+        .bind(key.id)
+        .bind(key.user_id)
+        .bind(key.label)
+        .bind(key.public_key)
+        .bind(key.alg)
+        .bind(key.sign_count)
+        .bind(key.transports)
+        .bind(key.aaguid)
+        .bind(key.backup_eligible)
+        .bind(key.backup_state)
         .fetch_one(db.pool())
         .await?)
 }
 
-pub async fn update_passkey(db: &Db, id: &str, sign_count: i64) -> ApiResult<()> {
-    sqlx::query("UPDATE user_passkeys SET sign_count = $2, last_used_at = now() WHERE id = $1")
-        .bind(id)
-        .bind(sign_count)
-        .execute(db.pool())
-        .await?;
+/// 登录时更新计数器与备份状态；`backup_state` 为 `None` 时保持原值。
+pub async fn update_passkey(
+    db: &Db,
+    id: &str,
+    sign_count: i64,
+    backup_state: Option<bool>,
+) -> ApiResult<()> {
+    sqlx::query(
+        "UPDATE user_passkeys
+         SET sign_count = $2,
+             backup_state = COALESCE($3, backup_state),
+             last_used_at = now()
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(sign_count)
+    .bind(backup_state)
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
 pub async fn delete_passkey(db: &Db, id: &str, user_id: &str) -> ApiResult<bool> {
-    let deleted: Option<String> =
-        sqlx::query_scalar("DELETE FROM user_passkeys WHERE id = $1 AND user_id = $2 RETURNING id")
-            .bind(id)
-            .bind(user_id)
-            .fetch_optional(db.pool())
-            .await?;
+    let deleted: Option<String> = sqlx::query_scalar(
+        "DELETE FROM user_passkeys WHERE id = $1 AND user_id = $2::uuid RETURNING id",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(db.pool())
+    .await?;
     Ok(deleted.is_some())
 }
 
 pub async fn count_passkeys(db: &Db, user_id: &str) -> ApiResult<usize> {
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM user_passkeys WHERE user_id = $1")
-        .bind(user_id)
-        .fetch_one(db.pool())
-        .await?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM user_passkeys WHERE user_id = $1::uuid")
+            .bind(user_id)
+            .fetch_one(db.pool())
+            .await?;
     Ok(count as usize)
+}
+
+/// 追加一条安全审计记录。
+///
+/// 审计是旁路能力：它失败不应该让已经成功的业务操作回滚。因此这里把
+/// `Result` 交给调用点，由调用点决定是「记日志继续」还是「整体失败」。
+pub async fn audit(
+    db: &Db,
+    actor_id: Option<&str>,
+    event: &str,
+    target_id: Option<&str>,
+    detail: Value,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO audit_logs (actor_id, event, target_id, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(actor_id)
+    .bind(event)
+    .bind(target_id)
+    .bind(detail)
+    .execute(db.pool())
+    .await?;
+    Ok(())
 }
 
 pub async fn notes_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<NoteRow>> {
     let sql = format!(
         "SELECT {NOTE_COLUMNS} FROM {NOTES}
-         WHERE owner_id = $1
+         WHERE owner_id = $1::uuid
          ORDER BY pinned DESC, updated_at DESC, id DESC"
     );
     Ok(sqlx::query_as::<_, NoteRow>(&sql)
@@ -161,7 +219,7 @@ pub async fn notes_for_user(db: &Db, user_id: &str) -> ApiResult<Vec<NoteRow>> {
 pub async fn create_note(db: &Db, user_id: &str, title: &str, content: &str) -> ApiResult<NoteRow> {
     let sql = format!(
         "INSERT INTO {NOTES} (owner_id, title, content)
-         VALUES ($1, $2, $3)
+         VALUES ($1::uuid, $2, $3)
          RETURNING {NOTE_COLUMNS}"
     );
     Ok(sqlx::query_as::<_, NoteRow>(&sql)
@@ -192,7 +250,7 @@ pub async fn update_note(
              content = COALESCE($2, content),
              pinned = COALESCE($3, pinned),
              updated_at = now()
-         WHERE id = $4 AND owner_id = $5
+         WHERE id = $4 AND owner_id = $5::uuid
          RETURNING {NOTE_COLUMNS}"
     );
     Ok(sqlx::query_as::<_, NoteRow>(&sql)
@@ -206,19 +264,20 @@ pub async fn update_note(
 }
 
 pub async fn delete_note(db: &Db, user_id: &str, id: i64) -> ApiResult<bool> {
-    let deleted: Option<i64> =
-        sqlx::query_scalar("DELETE FROM user_notes WHERE id = $1 AND owner_id = $2 RETURNING id")
-            .bind(id)
-            .bind(user_id)
-            .fetch_optional(db.pool())
-            .await?;
+    let deleted: Option<i64> = sqlx::query_scalar(
+        "DELETE FROM user_notes WHERE id = $1 AND owner_id = $2::uuid RETURNING id",
+    )
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(db.pool())
+    .await?;
     Ok(deleted.is_some())
 }
 
 pub async fn note_stats(db: &Db, user_id: &str) -> ApiResult<(i64, i64)> {
     let (notes, pinned): (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(*) FILTER (WHERE pinned)
-         FROM user_notes WHERE owner_id = $1",
+         FROM user_notes WHERE owner_id = $1::uuid",
     )
     .bind(user_id)
     .fetch_one(db.pool())
@@ -242,7 +301,7 @@ pub async fn list_users(db: &Db) -> ApiResult<Vec<Value>> {
     let rows: Vec<UserListRow> = sqlx::query_as(
         r#"
         SELECT
-            u.id,
+            u.id::text AS id,
             u.email,
             u.display_name,
             to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
@@ -285,12 +344,12 @@ pub struct PublicProfileRow {
 pub async fn public_profile(db: &Db, user_id: &str) -> ApiResult<Option<PublicProfileRow>> {
     let sql = r#"
         SELECT
-            id,
+            id::text AS id,
             display_name,
             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
             to_char(last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at
         FROM app_users
-        WHERE id = $1
+        WHERE id = $1::uuid
         LIMIT 1
     "#;
     Ok(sqlx::query_as::<_, PublicProfileRow>(sql)
@@ -302,7 +361,7 @@ pub async fn public_profile(db: &Db, user_id: &str) -> ApiResult<Option<PublicPr
 /// 删除用户；通行密钥与笔记由外键 `ON DELETE CASCADE` 一并清理。
 pub async fn delete_user(db: &Db, user_id: &str) -> ApiResult<bool> {
     let deleted: Option<String> =
-        sqlx::query_scalar("DELETE FROM app_users WHERE id = $1 RETURNING id")
+        sqlx::query_scalar("DELETE FROM app_users WHERE id = $1::uuid RETURNING id::text")
             .bind(user_id)
             .fetch_optional(db.pool())
             .await?;
@@ -319,8 +378,8 @@ pub async fn update_user(
         "UPDATE app_users
          SET display_name = COALESCE($1, display_name),
              email = COALESCE($2, email)
-         WHERE id = $3
-         RETURNING id",
+         WHERE id = $3::uuid
+         RETURNING id::text",
     )
     .bind(display_name)
     .bind(email)
@@ -328,4 +387,98 @@ pub async fn update_user(
     .fetch_optional(db.pool())
     .await?;
     Ok(updated.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    /// 需要真实 PostgreSQL 的集成测试（会建一个临时用户并在结束时删除）：
+    /// `LIGHTSTAR_TEST_DATABASE_URL=postgres://... cargo test repo:: -- --nocapture`
+    #[tokio::test]
+    async fn passkey_binary_storage_and_audit() {
+        let Ok(url) = std::env::var("LIGHTSTAR_TEST_DATABASE_URL") else {
+            eprintln!("跳过 PostgreSQL 测试：未设置 LIGHTSTAR_TEST_DATABASE_URL");
+            return;
+        };
+        let db = Db::connect(&url).await.expect("连接测试数据库失败");
+        db.migrate().await.expect("执行迁移失败");
+
+        // 迁移 0002 的核心承诺：公钥以二进制存储。
+        let data_type: String = sqlx::query_scalar(
+            "SELECT data_type FROM information_schema.columns
+             WHERE table_name = 'user_passkeys' AND column_name = 'public_key'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("user_passkeys.public_key 列不存在");
+        assert_eq!(data_type, "bytea", "public_key 必须是 BYTEA");
+
+        let email = format!("repo-test-{}@example.com", Uuid::new_v4());
+        let user = create_user(&db, &email, "repo-test", None).await.unwrap();
+
+        // 含 0x00 / 0xff 的字节序列，用来证明 BYTEA 往返无损。
+        let cose = vec![0xa1u8, 0x01, 0x02, 0x03, 0xff, 0x00];
+        let aaguid = Uuid::new_v4().to_string();
+        let credential_id = format!("cred-{}", Uuid::new_v4());
+        let row = insert_passkey(
+            &db,
+            NewPasskey {
+                id: &credential_id,
+                user_id: &user.id,
+                label: "集成测试密钥",
+                public_key: &cose,
+                alg: -7,
+                sign_count: 0,
+                transports: Some("usb"),
+                aaguid: Some(aaguid.clone()),
+                backup_eligible: true,
+                backup_state: false,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(row.public_key, cose, "BYTEA 往返必须无损");
+        assert_eq!(row.alg, -7);
+        assert_eq!(row.aaguid.as_deref(), Some(aaguid.as_str()));
+        assert_eq!(row.backup_eligible, Some(true));
+        assert_eq!(row.backup_state, Some(false));
+
+        // 登录时应刷新计数器与备份状态
+        update_passkey(&db, &row.id, 3, Some(true)).await.unwrap();
+        let reread = passkey_by_id(&db, &row.id).await.unwrap().unwrap();
+        assert_eq!(reread.sign_count, 3);
+        assert_eq!(reread.backup_state, Some(true));
+
+        // 审计写入
+        audit(
+            &db,
+            Some(&user.id),
+            AUDIT_PASSKEY_REGISTERED,
+            Some(&row.id),
+            json!({ "label": "集成测试密钥" }),
+        )
+        .await
+        .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_logs WHERE actor_id = $1 AND event = $2",
+        )
+        .bind(&user.id)
+        .bind(AUDIT_PASSKEY_REGISTERED)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+
+        // 清理：审计表没有外键，需要手动删；用户删除会级联清掉凭证。
+        sqlx::query("DELETE FROM audit_logs WHERE actor_id = $1")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert!(delete_user(&db, &user.id).await.unwrap());
+        assert!(passkey_by_id(&db, &credential_id).await.unwrap().is_none());
+    }
 }
