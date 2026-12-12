@@ -35,11 +35,11 @@ impl FromRequestParts<AppState> for AuthUser {
         let sid = cookie_value(&parts.headers, SESSION_COOKIE)
             .ok_or_else(|| ApiError::unauthorized("请先登录"))?;
 
-        // 会话不存在或已过期 → 401；命中则滑动续期。
+        // 会话不存在或已过期 → 401；存储不可用 → 503；命中则滑动续期。
         let session = state
             .sessions
             .touch(&sid)
-            .await
+            .await?
             .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
 
         Ok(AuthUser {

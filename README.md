@@ -22,6 +22,24 @@ npm run dev               # http://localhost:5173
 
 Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行密钥（WebAuthn）均通过 `/api/*` 调用后端。
 
+### Redis（会话存储，建议）
+
+默认会话保存在后端进程内存中，单实例可用，但重启会清空所有登录态。配置 Redis 后，会话可跨实例共享、重启不掉线。
+
+在 `server/.env` 中加入：
+
+```bash
+REDIS_URL=redis://127.0.0.1:6379
+```
+
+Windows 本地可用 Memurai 或 Redis for Windows，默认端口 6379；生产环境支持 `rediss://` 与密码，例如 `rediss://:password@host:6379`。留空则回退到内存存储，启动日志会明确提示。Redis 连接失败时服务会拒绝启动，避免误以为多实例共享已生效。
+
+运行 Redis 集成测试（使用独立测试库更稳妥）：
+
+```bash
+LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_backend_roundtrip
+```
+
 ### WebAuthn
 
 - 本地 `localhost` 属于安全上下文，可直接调起指纹 / 面容 / PIN；生产环境必须使用 HTTPS。

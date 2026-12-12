@@ -24,7 +24,7 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 浏览器                                    服务端
   │  POST /api/auth/login  ───────────────▶ 校验密码
   │  ◀──────── Set-Cookie: lightstar_session=<32B 随机>
-  │                                            │ 内存 SessionStore
+  │                                            │ SessionStore（内存 / Redis）
   │  GET /api/auth/me  (自动带 Cookie) ──────▶ touch(sid) → user_id → 查库
   │  ◀────────────────────────────────────── { user, passkeys, stats }
 ```
@@ -51,7 +51,7 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 
 | 文件 | 职责 |
 | --- | --- |
-| `server/src/session.rs` | `SessionStore`：创建 / 命中续期 / 吊销，含单元测试 |
+| `server/src/session.rs` | `SessionStore`：内存 / Redis 双后端，创建 / 命中续期 / 吊销，含单元与 Redis 集成测试 |
 | `server/src/auth.rs` | 密码哈希、Cookie 读写、`AuthUser` 提取器 |
 | `server/src/api.rs` | 登录、登出、改资料时的会话生命周期 |
 | `server/src/main.rs` | `csrf_guard` 中间件、来源白名单 |
@@ -68,11 +68,25 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 - `token_version` 字段的「踢人」职责（改由会话存储承担，语义更直接）
 - `.env` 中的 `JWT_SECRET`
 
-## 部署注意
+## 会话存储
 
-会话存在进程内存里，因此：
+`SessionStore` 有两个后端，接口完全一致：
 
-- **单实例**：开箱可用。
-- **多实例 / 重启不掉线**：把 `SessionStore` 换成 DB 或 Redis 实现即可，
-  `create / touch / list_for_user / revoke / revoke_owned / revoke_user` 方法签名保持不变，
-  调用方（`api.rs`、`auth.rs`）不需要改动。
+| 后端 | 开启方式 | 特点 |
+| --- | --- | --- |
+| 内存 | 默认（未配置 `REDIS_URL`） | 零依赖，单实例开发；重启掉线 |
+| Redis | `REDIS_URL=redis://...` | 多实例共享；重启不掉线；支持 `rediss://` 与密码 |
+
+Redis key 设计（统一前缀 `lightstar`）：
+
+- `lightstar:session:<sid>`：Hash，字段 `user_id / handle / device / created_at / last_seen`，
+  TTL = 7 天，每次命中请求刷新。
+- `lightstar:user:<user_id>:sessions`：Hash，字段 `公开句柄 -> sid`，TTL = 30 天，
+  用于设备列表和按句柄吊销；列表时顺手清理过期索引。
+
+`created_at` 在代码里强制 30 天绝对上限：即使会话一直活跃、Redis TTL 一直续期，
+超过 30 天仍会失效。Redis 连接失败时服务拒绝启动；运行期存储故障返回 **503** 而不是 401，
+避免把基础设施故障误报成「登录过期」。
+
+内存后端只适合本地开发。生产多实例请配置 Redis；WebAuthn 的挑战仍暂存在单实例内存
+（5 分钟），多实例部署需要粘性会话，或后续把 `FlowStore` 也迁入 Redis。

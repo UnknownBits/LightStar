@@ -23,6 +23,7 @@ sha2 = "0.10"
 p256 = { version = "0.13", features = ["ecdsa"] }
 rsa = { version = "0.9", features = ["sha2"] }
 rand = "0.8"
+redis = { version = "1.8.4", features = ["tokio-comp", "connection-manager", "tls-rustls"] }
 
 [profile.release]
 opt-level = 2

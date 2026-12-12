@@ -128,11 +128,15 @@ fn device_label(headers: &HeaderMap) -> String {
 }
 
 /// 为用户建立服务端会话，返回需要下发的 Set-Cookie 响应头。
-async fn start_session(state: &AppState, user_id: &str, headers: &HeaderMap) -> HeaderMap {
+async fn start_session(
+    state: &AppState,
+    user_id: &str,
+    headers: &HeaderMap,
+) -> ApiResult<HeaderMap> {
     let sid = session::new_session_id();
     let device = device_label(headers);
-    state.sessions.create(&sid, user_id, &device).await;
-    auth::session_cookie(&sid, state.cookie_secure)
+    state.sessions.create(&sid, user_id, &device).await?;
+    Ok(auth::session_cookie(&sid, state.cookie_secure))
 }
 
 // ---------------------------------------------------------------- 密码账户
@@ -173,7 +177,7 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    let headers = start_session(&state, &user.id, &headers).await;
+    let headers = start_session(&state, &user.id, &headers).await?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -204,7 +208,7 @@ pub async fn login(
     }
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = start_session(&state, &user.id, &headers).await;
+    let headers = start_session(&state, &user.id, &headers).await?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }
@@ -212,7 +216,10 @@ pub async fn login(
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> (HeaderMap, Json<Value>) {
     // 服务端删除会话记录 → 该 Cookie 立刻作废，不存在「token 还没过期」的窗口。
     if let Some(sid) = auth::cookie_value(&headers, auth::SESSION_COOKIE) {
-        state.sessions.revoke(&sid).await;
+        if let Err(err) = state.sessions.revoke(&sid).await {
+            // 存储故障也必须清 Cookie；这里记录错误，不阻塞用户登出。
+            tracing::error!(%err.message, "登出时会话吊销失败");
+        }
     }
     (clear_session_headers(), Json(json!({ "ok": true })))
 }
@@ -242,7 +249,7 @@ pub async fn list_sessions(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> ApiResult<Json<Value>> {
-    let sessions = state.sessions.list_for_user(&user.id).await;
+    let sessions = state.sessions.list_for_user(&user.id).await?;
     let list: Vec<Value> = sessions
         .into_iter()
         .map(|s| {
@@ -267,7 +274,7 @@ pub async fn revoke_session(
     if id == user.session_id {
         return Err(ApiError::bad_request("不能退出当前设备，请使用退出登录"));
     }
-    if !state.sessions.revoke_owned(&id, &user.id).await {
+    if !state.sessions.revoke_owned(&id, &user.id).await? {
         return Err(ApiError::not_found("设备不存在或已退出"));
     }
     Ok(Json(json!({ "ok": true })))
@@ -296,7 +303,7 @@ pub async fn delete_me(
     }
 
     // 先吊销会话（fail-closed），再清理数据。
-    state.sessions.revoke_user(&user.id).await;
+    state.sessions.revoke_user(&user.id).await?;
     state
         .db
         .delete("user_passkeys", vec![("user_id".into(), eq(&user.id))])
@@ -360,8 +367,8 @@ pub async fn update_me(
 
     // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。
     let headers = if email_changed {
-        state.sessions.revoke_user(&user.id).await;
-        start_session(&state, &user.id, &headers).await
+        state.sessions.revoke_user(&user.id).await?;
+        start_session(&state, &user.id, &headers).await?
     } else {
         HeaderMap::new()
     };
@@ -587,7 +594,7 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
     repo::touch_login(&state.db, &user.id).await?;
-    let headers = start_session(&state, &user.id, &headers).await;
+    let headers = start_session(&state, &user.id, &headers).await?;
     let session = build_session(&state, user).await?;
     Ok((headers, Json(session)))
 }

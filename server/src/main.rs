@@ -38,6 +38,7 @@ struct Config {
     extra_origins: Vec<Url>,
     cookie_secure: bool,
     dist_dir: PathBuf,
+    redis_url: Option<String>,
 }
 
 impl Config {
@@ -75,6 +76,10 @@ impl Config {
             dist_dir: std::env::var("DIST_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| PathBuf::from("../front/dist")),
+            redis_url: std::env::var("REDIS_URL")
+                .ok()
+                .map(|url| url.trim().to_string())
+                .filter(|url| !url.is_empty()),
         })
     }
 }
@@ -111,13 +116,24 @@ async fn csrf_guard(
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    dotenvy::dotenv().ok();
+    // 先加载 .env，让其中的 RUST_LOG 等变量也能生效；错误留到日志初始化后再报。
+    let dotenv_result = dotenvy::dotenv();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "info,tower_http=warn".into()),
         )
         .init();
+
+    match dotenv_result {
+        Ok(_) => {}
+        Err(dotenvy::Error::LineParse(_, index)) => tracing::warn!(
+            index,
+            "server/.env 解析失败：值中包含空格时必须加引号（例如 KEY=\"a b\"），该行之后的配置不会生效"
+        ),
+        Err(err) => tracing::warn!(%err, "加载 server/.env 失败"),
+    }
 
     let cfg = Config::from_env()?;
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
@@ -136,10 +152,29 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("COOKIE_SECURE 未开启：生产环境请设为 true，否则会话 Cookie 会走明文 HTTP");
     }
 
+    let sessions = match cfg.redis_url.as_deref() {
+        Some(url) => {
+            let store = SessionStore::redis(url)
+                .await
+                .map_err(|err| anyhow::anyhow!("连接 Redis 失败（REDIS_URL）：{err}"))?;
+            store
+        }
+        None => {
+            tracing::warn!(
+                "未配置 REDIS_URL，会话存储在进程内存：仅适合单实例开发，重启会清空登录态"
+            );
+            SessionStore::new()
+        }
+    };
+    tracing::info!(
+        backend = sessions.backend_name(),
+        "会话存储已就绪（redis = 多实例共享、重启不掉线）"
+    );
+
     let state = AppState {
         db: Db::new(cfg.wb_endpoint.clone(), cfg.wb_key.clone()),
         flows: Arc::new(FlowStore::new()),
-        sessions: Arc::new(SessionStore::new()),
+        sessions: Arc::new(sessions),
         cookie_secure: cfg.cookie_secure,
         rp_id: cfg.rp_id.clone(),
         rp_name: cfg.rp_name.clone(),
@@ -216,4 +251,22 @@ async fn main() -> anyhow::Result<()> {
 
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// `.env.example` 必须能被 dotenvy 解析：含空格的值要加引号，
+    /// 否则真实 `.env` 会从该行开始静默截断（例如 RP_NAME）。
+    #[test]
+    fn env_example_parses() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".env.example");
+        let entries = dotenvy::from_path_iter(&path)
+            .expect("读取 .env.example 失败")
+            .collect::<Result<Vec<_>, _>>()
+            .expect(".env.example 语法错误：含空格的值必须加引号");
+        assert!(
+            entries.iter().any(|(key, _)| key == "WB_ENDPOINT"),
+            "示例配置应包含 WB_ENDPOINT"
+        );
+    }
 }
