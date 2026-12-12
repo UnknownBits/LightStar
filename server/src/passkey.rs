@@ -3,6 +3,7 @@
 //! 支持：
 //! - 注册时解析 attestationObject（attestation = none），校验 rpIdHash 与 clientData
 //! - 认证时校验 authenticatorData + clientDataJSON 签名（ES256 / RS256）
+//! - 注册与认证都要求用户在场（UP）和用户验证（UV），即 PIN / 指纹 / 面容
 //!
 //! 参考规范：W3C Web Authentication Level 2。
 
@@ -20,7 +21,6 @@ use sha2::{Digest, Sha256};
 use crate::error::{ApiError, ApiResult};
 
 pub const FLAG_UP: u8 = 0x01;
-#[allow(dead_code)]
 pub const FLAG_UV: u8 = 0x04;
 pub const FLAG_AT: u8 = 0x40;
 
@@ -95,6 +95,11 @@ fn parse_auth_data(bytes: &[u8]) -> ApiResult<AuthData<'_>> {
 
     if flags & FLAG_UP == 0 {
         return Err(ApiError::bad_request("缺少用户在场标志（UP）"));
+    }
+    if flags & FLAG_UV == 0 {
+        return Err(ApiError::bad_request(
+            "缺少用户验证标志（UV）：请使用 PIN、指纹或面容验证",
+        ));
     }
 
     if flags & FLAG_AT != 0 {
@@ -490,10 +495,18 @@ mod tests {
     }
 
     fn registration_response(challenge: &str, key: &SigningKey) -> serde_json::Value {
+        registration_response_with_flags(challenge, key, FLAG_UP | FLAG_UV | FLAG_AT)
+    }
+
+    fn registration_response_with_flags(
+        challenge: &str,
+        key: &SigningKey,
+        flags: u8,
+    ) -> serde_json::Value {
         let rp_hash = Sha256::digest(RP_ID.as_bytes());
         let mut auth_data = Vec::new();
         auth_data.extend_from_slice(&rp_hash);
-        auth_data.push(FLAG_UP | FLAG_AT);
+        auth_data.push(flags);
         auth_data.extend_from_slice(&0u32.to_be_bytes());
         auth_data.extend_from_slice(&[0u8; 16]); // aaguid
         let cred_id = b"test-credential-id-0001";
@@ -521,10 +534,19 @@ mod tests {
     }
 
     fn assertion_response(challenge: &str, key: &SigningKey, counter: u32) -> serde_json::Value {
+        assertion_response_with_flags(challenge, key, counter, FLAG_UP | FLAG_UV)
+    }
+
+    fn assertion_response_with_flags(
+        challenge: &str,
+        key: &SigningKey,
+        counter: u32,
+        flags: u8,
+    ) -> serde_json::Value {
         let rp_hash = Sha256::digest(RP_ID.as_bytes());
         let mut auth_data = Vec::new();
         auth_data.extend_from_slice(&rp_hash);
-        auth_data.push(FLAG_UP);
+        auth_data.push(flags);
         auth_data.extend_from_slice(&counter.to_be_bytes());
 
         let cdj = client_data("webauthn.get", challenge);
@@ -562,6 +584,44 @@ mod tests {
         let count =
             verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn requires_user_verification() {
+        let key = SigningKey::from_bytes(&[11u8; 32].into()).unwrap();
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+
+        // 注册：UP 存在但 UV 缺失时必须拒绝，避免「无 PIN / 生物识别」的认证器混入。
+        let no_uv = registration_response_with_flags(&challenge, &key, FLAG_UP | FLAG_AT);
+        assert!(
+            verify_registration(&no_uv, &challenge, &origins, RP_ID).is_err(),
+            "注册缺少 UV 必须被拒绝"
+        );
+
+        let cred = registration_response(&challenge, &key);
+        let verified = verify_registration(&cred, &challenge, &origins, RP_ID).unwrap();
+
+        // 认证：UV 标志参与签名，缺失时同样必须拒绝。
+        let no_uv_assertion = assertion_response_with_flags(&challenge, &key, 1, FLAG_UP);
+        assert!(
+            verify_assertion(
+                &no_uv_assertion,
+                &challenge,
+                &origins,
+                RP_ID,
+                &verified.key,
+                0
+            )
+            .is_err(),
+            "认证缺少 UV 必须被拒绝"
+        );
+
+        let assertion = assertion_response(&challenge, &key, 1);
+        assert_eq!(
+            verify_assertion(&assertion, &challenge, &origins, RP_ID, &verified.key, 0).unwrap(),
+            1
+        );
     }
 
     #[test]

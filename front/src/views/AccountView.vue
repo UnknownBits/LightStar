@@ -29,7 +29,7 @@ const profile = reactive({ name: '', email: '' })
 const navItems: Array<{ key: Section; label: string }> = [
   { key: 'profile', label: '简介' },
   { key: 'password', label: '密码' },
-  { key: 'passkey', label: '双因素认证' },
+  { key: 'passkey', label: '通行密钥' },
   { key: 'appearance', label: '外观' },
 ]
 
@@ -279,11 +279,11 @@ openProfile()
           </section>
         </template>
 
-        <!-- 双因素认证 -->
+        <!-- 通行密钥 -->
         <template v-else-if="section === 'passkey'">
           <section class="panel">
-            <h2>双因素认证 · 通行密钥</h2>
-            <p class="panel__desc">通行密钥可以替代密码登录，私钥保存在您的设备中</p>
+            <h2>通行密钥</h2>
+            <p class="panel__desc">通行密钥可以替代密码登录，私钥保存在您的设备中；每次使用都需要 PIN、指纹或面容验证。</p>
 
             <ul v-if="auth.passkeys.length" class="passkeys">
               <li v-for="key in auth.passkeys" :key="key.id">

@@ -46,3 +46,4 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 - `RP_ID`、`RP_ORIGIN`、`EXTRA_ORIGINS` 在 `server/.env` 中配置，需与实际访问域名一致。
 - 注册后用邮箱登录，进入「账户」页添加通行密钥，之后可在登录页选择「使用通行密钥登录」。
 - 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
+- 服务端强制校验认证器数据中的 UV 标志：认证器必须支持 PIN、指纹或面容等用户验证。
