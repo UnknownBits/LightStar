@@ -10,11 +10,12 @@ use uuid::Uuid;
 use crate::auth::{self, clear_session_headers, AuthUser};
 use crate::db::eq;
 use crate::error::{ApiError, ApiResult};
+use crate::flow::FlowState;
 use crate::models::{PasskeyRow, PasskeyView, PublicUser, SessionResponse};
 use crate::passkey::{self, StoredKey};
 use crate::repo;
 use crate::session;
-use crate::state::{AppState, FlowState};
+use crate::state::AppState;
 
 fn normalize_email(raw: &str) -> ApiResult<String> {
     let email = raw.trim().to_lowercase();
@@ -418,7 +419,7 @@ pub async fn passkey_register_begin(
                 challenge,
             },
         )
-        .await;
+        .await?;
 
     Ok(Json(json!({ "flow_id": flow_id, "public_key": options })))
 }
@@ -431,7 +432,7 @@ pub async fn passkey_register_finish(
     let flow = state
         .flows
         .take(&req.flow_id)
-        .await
+        .await?
         .ok_or_else(|| ApiError::bad_request("注册流程已过期，请重新开始"))?;
 
     let (flow_user, challenge) = match flow {
@@ -535,7 +536,7 @@ pub async fn passkey_login_begin(
 
     let options = passkey::authentication_options(&state.rp_id, &challenge, allow);
     let flow_id = Uuid::new_v4().to_string();
-    state.flows.put(flow_id.clone(), flow).await;
+    state.flows.put(flow_id.clone(), flow).await?;
 
     Ok(Json(json!({ "flow_id": flow_id, "public_key": options })))
 }
@@ -548,7 +549,7 @@ pub async fn passkey_login_finish(
     let flow = state
         .flows
         .take(&req.flow_id)
-        .await
+        .await?
         .ok_or_else(|| ApiError::bad_request("登录流程已过期，请重新开始"))?;
 
     let (bound_user, challenge) = match flow {

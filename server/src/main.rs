@@ -2,8 +2,10 @@ mod api;
 mod auth;
 mod db;
 mod error;
+mod flow;
 mod models;
 mod passkey;
+mod redis_conn;
 mod repo;
 mod session;
 mod state;
@@ -25,8 +27,9 @@ use url::Url;
 
 use crate::db::Db;
 use crate::error::ApiError;
+use crate::flow::FlowStore;
 use crate::session::SessionStore;
-use crate::state::{AppState, FlowStore};
+use crate::state::AppState;
 
 struct Config {
     port: u16,
@@ -152,28 +155,38 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!("COOKIE_SECURE 未开启：生产环境请设为 true，否则会话 Cookie 会走明文 HTTP");
     }
 
-    let sessions = match cfg.redis_url.as_deref() {
-        Some(url) => {
-            let store = SessionStore::redis(url)
+    // 会话与 WebAuthn 挑战共用一条 Redis 连接；任一存储都不可用时拒绝启动，
+    // 避免静默退回内存后多实例行为不一致。
+    let redis = match cfg.redis_url.as_deref() {
+        Some(url) => Some(
+            redis_conn::connect(url)
                 .await
-                .map_err(|err| anyhow::anyhow!("连接 Redis 失败（REDIS_URL）：{err}"))?;
-            store
-        }
+                .map_err(|err| anyhow::anyhow!("连接 Redis 失败（REDIS_URL）：{err}"))?,
+        ),
+        None => None,
+    };
+
+    let (sessions, flows) = match &redis {
+        Some(conn) => (
+            SessionStore::redis(conn.clone()),
+            FlowStore::redis(conn.clone()),
+        ),
         None => {
             tracing::warn!(
-                "未配置 REDIS_URL，会话存储在进程内存：仅适合单实例开发，重启会清空登录态"
+                "未配置 REDIS_URL，会话与 WebAuthn 挑战存储在进程内存：仅适合单实例开发，重启会清空登录态"
             );
-            SessionStore::new()
+            (SessionStore::new(), FlowStore::new())
         }
     };
     tracing::info!(
-        backend = sessions.backend_name(),
-        "会话存储已就绪（redis = 多实例共享、重启不掉线）"
+        session_backend = sessions.backend_name(),
+        flow_backend = flows.backend_name(),
+        "认证存储已就绪（redis = 多实例共享、重启不掉线）"
     );
 
     let state = AppState {
         db: Db::new(cfg.wb_endpoint.clone(), cfg.wb_key.clone()),
-        flows: Arc::new(FlowStore::new()),
+        flows: Arc::new(flows),
         sessions: Arc::new(sessions),
         cookie_secure: cfg.cookie_secure,
         rp_id: cfg.rp_id.clone(),

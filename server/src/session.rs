@@ -5,7 +5,7 @@
 //!
 //! 支持两种后端：
 //! - `SessionStore::new()`：进程内存，单实例开发默认值，重启即掉线。
-//! - `SessionStore::redis(url)`：Redis，多实例共享、重启不掉线。
+//! - `SessionStore::redis(conn)`：Redis，多实例共享、重启不掉线。
 //!
 //! 两者对外接口一致：create / touch / list_for_user / revoke / revoke_owned / revoke_user。
 
@@ -135,16 +135,6 @@ struct RedisBackend {
     conn: ConnectionManager,
 }
 
-impl RedisBackend {
-    async fn connect(url: &str) -> anyhow::Result<Self> {
-        let client = redis::Client::open(url)?;
-        let mut conn = client.get_connection_manager().await?;
-        let pong: String = redis::cmd("PING").query_async(&mut conn).await?;
-        anyhow::ensure!(pong.eq_ignore_ascii_case("PONG"), "Redis PING 返回异常");
-        Ok(Self { conn })
-    }
-}
-
 // ---------------------------------------------------------------- 统一入口
 
 enum Backend {
@@ -166,12 +156,13 @@ impl SessionStore {
 
     /// Redis 后端：多实例共享、重启不掉线。
     ///
-    /// 连接失败会直接报错（而不是静默退回内存），避免生产环境
-    /// 「以为开了共享会话、实际每台机器各存一份」的隐蔽故障。
-    pub async fn redis(url: &str) -> anyhow::Result<Self> {
-        Ok(Self {
-            backend: Backend::Redis(RedisBackend::connect(url).await?),
-        })
+    /// 连接应由 `redis_conn::connect` 建立并验活；连接失败会直接报错
+    /// （而不是静默退回内存），避免生产环境「以为开了共享会话、
+    /// 实际每台机器各存一份」的隐蔽故障。
+    pub fn redis(conn: ConnectionManager) -> Self {
+        Self {
+            backend: Backend::Redis(RedisBackend { conn }),
+        }
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -599,9 +590,11 @@ mod tests {
             eprintln!("跳过 Redis 测试：未设置 LIGHTSTAR_TEST_REDIS_URL");
             return;
         };
-        let store = SessionStore::redis(&url)
-            .await
-            .expect("连接测试 Redis 失败");
+        let store = SessionStore::redis(
+            crate::redis_conn::connect(&url)
+                .await
+                .expect("连接测试 Redis 失败"),
+        );
         assert_eq!(store.backend_name(), "redis");
 
         let user = format!("test-user-{}", new_session_id());
@@ -627,7 +620,11 @@ mod tests {
         assert!(mine.iter().any(|s| s.device == "Chrome · Windows"));
 
         // 用另一台「实例」读取同一份 Redis，模拟多实例共享。
-        let second = SessionStore::redis(&url).await.unwrap();
+        let second = SessionStore::redis(
+            crate::redis_conn::connect(&url)
+                .await
+                .expect("连接测试 Redis 失败"),
+        );
         assert!(second.touch(&sid).await.unwrap().is_some());
 
         let target = mine

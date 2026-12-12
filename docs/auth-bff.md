@@ -52,6 +52,8 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 | 文件 | 职责 |
 | --- | --- |
 | `server/src/session.rs` | `SessionStore`：内存 / Redis 双后端，创建 / 命中续期 / 吊销，含单元与 Redis 集成测试 |
+| `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
+| `server/src/redis_conn.rs` | 共享 Redis 连接，启动时 `PING` 验活 |
 | `server/src/auth.rs` | 密码哈希、Cookie 读写、`AuthUser` 提取器 |
 | `server/src/api.rs` | 登录、登出、改资料时的会话生命周期 |
 | `server/src/main.rs` | `csrf_guard` 中间件、来源白名单 |
@@ -88,5 +90,21 @@ Redis key 设计（统一前缀 `lightstar`）：
 超过 30 天仍会失效。Redis 连接失败时服务拒绝启动；运行期存储故障返回 **503** 而不是 401，
 避免把基础设施故障误报成「登录过期」。
 
-内存后端只适合本地开发。生产多实例请配置 Redis；WebAuthn 的挑战仍暂存在单实例内存
-（5 分钟），多实例部署需要粘性会话，或后续把 `FlowStore` 也迁入 Redis。
+## WebAuthn 挑战存储
+
+`FlowStore` 与会话存储一样有内存 / Redis 双后端，二者共用同一条 Redis 连接：
+
+| 后端 | 开启方式 | 特点 |
+| --- | --- | --- |
+| 内存 | 默认（未配置 `REDIS_URL`） | 零依赖，单实例开发 |
+| Redis | `REDIS_URL=redis://...` | 多实例共享，负载均衡无需粘性会话 |
+
+- key：`lightstar:webauthn:<flow_id>`，String（JSON），TTL = 5 分钟。
+- 消费使用 `GETDEL`，原子地「取出并删除」，同一挑战无法重放。
+- 存储故障返回 **503**（`flow_store_unavailable`），不会误报成「流程已过期」。
+- `GETDEL` 需要 Redis 6.2+。
+
+挑战只在一次注册 / 登录握手期间存在，不落库，过期由 TTL 自动清理。
+
+内存后端只适合本地开发。生产多实例请配置 Redis：会话与 WebAuthn 挑战都会共享，
+重启不掉线，也不需要粘性会话。

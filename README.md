@@ -22,9 +22,9 @@ npm run dev               # http://localhost:5173
 
 Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行密钥（WebAuthn）均通过 `/api/*` 调用后端。
 
-### Redis（会话存储，建议）
+### Redis（会话与 WebAuthn 挑战存储，建议）
 
-默认会话保存在后端进程内存中，单实例可用，但重启会清空所有登录态。配置 Redis 后，会话可跨实例共享、重启不掉线。
+默认会话与 WebAuthn 挑战都保存在后端进程内存中，单实例可用，但重启会清空登录态和进行中的登录流程。配置 Redis 后，两者都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
 
 在 `server/.env` 中加入：
 
@@ -32,12 +32,12 @@ Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行�
 REDIS_URL=redis://127.0.0.1:6379
 ```
 
-Windows 本地可用 Memurai 或 Redis for Windows，默认端口 6379；生产环境支持 `rediss://` 与密码，例如 `rediss://:password@host:6379`。留空则回退到内存存储，启动日志会明确提示。Redis 连接失败时服务会拒绝启动，避免误以为多实例共享已生效。
+Windows 本地可用 Memurai 或 Redis for Windows，默认端口 6379；生产环境支持 `rediss://` 与密码，例如 `rediss://:password@host:6379`。Redis 需 6.2+（WebAuthn 挑战使用 `GETDEL` 一次性消费）。留空则回退到内存存储，启动日志会明确提示。Redis 连接失败时服务会拒绝启动，避免误以为多实例共享已生效。
 
 运行 Redis 集成测试（使用独立测试库更稳妥）：
 
 ```bash
-LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_backend_roundtrip
+LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 ```
 
 ### WebAuthn
@@ -45,3 +45,4 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_backend_roundtr
 - 本地 `localhost` 属于安全上下文，可直接调起指纹 / 面容 / PIN；生产环境必须使用 HTTPS。
 - `RP_ID`、`RP_ORIGIN`、`EXTRA_ORIGINS` 在 `server/.env` 中配置，需与实际访问域名一致。
 - 注册后用邮箱登录，进入「账户」页添加通行密钥，之后可在登录页选择「使用通行密钥登录」。
+- 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
