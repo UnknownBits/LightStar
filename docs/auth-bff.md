@@ -51,11 +51,11 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 
 | 文件 | 职责 |
 | --- | --- |
-| `server/src/session.rs` | `SessionStore`：内存 / Redis 双后端，创建 / 命中续期 / 吊销，含单元与 Redis 集成测试 |
+| `server/src/session/` | `SessionStore`：`mod.rs` 对外入口，`memory.rs` / `redis.rs` 双后端，含单元与 Redis 集成测试 |
 | `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
 | `server/src/redis_conn.rs` | 共享 Redis 连接，启动时 `PING` 验活 |
 | `server/src/auth.rs` | 密码哈希、Cookie 读写、`AuthUser` 提取器 |
-| `server/src/api.rs` | 登录、登出、改资料时的会话生命周期 |
+| `server/src/api/` | 按功能拆分：`account.rs` / `passkeys.rs` / `notes.rs` / `misc.rs`，`common.rs` 放共用会话逻辑 |
 | `server/src/main.rs` | `csrf_guard` 中间件、来源白名单 |
 | `front/src/api.ts` | 只发 `credentials: 'include'`，无 token 管道 |
 | `front/src/stores/auth.ts` | 只保存展示用的 `user`，无凭证 |

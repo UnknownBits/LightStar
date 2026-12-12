@@ -1,0 +1,20 @@
+//! HTTP 处理函数，按功能拆分。
+//!
+//! 路由集中在 `main.rs`；这里重新导出各模块的处理函数，
+//! 让 `api::login` 这类路径保持稳定，调用方无需关心文件布局。
+
+mod account;
+mod common;
+mod misc;
+mod notes;
+mod passkeys;
+
+pub use account::{
+    delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
+};
+pub use misc::{health, list_users};
+pub use notes::{create_note, delete_note, list_notes, stats, update_note};
+pub use passkeys::{
+    delete_passkey, list_passkeys, passkey_login_begin, passkey_login_finish,
+    passkey_register_begin, passkey_register_finish,
+};
