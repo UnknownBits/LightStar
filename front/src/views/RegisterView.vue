@@ -47,12 +47,13 @@ async function onSubmit() {
 
   submitting.value = true
   try {
-    await auth.register({
+    const result = await auth.register({
       email: email.value.trim(),
       password: password.value,
       display_name: displayName.value.trim() || undefined,
     })
-    router.replace('/account')
+    // 注册不自动登录：跳到登录页并预填刚注册的邮箱。
+    router.replace({ name: 'login', query: { email: result.email } })
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '注册失败，请重试'
   } finally {

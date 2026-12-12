@@ -87,18 +87,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** 注册账户但不建立会话；成功后由调用方跳转到登录页。 */
   async function register(payload: {
     email: string
     password: string
     display_name?: string
-  }) {
-    cancelPasskeyAutofill()
+  }): Promise<{ email: string }> {
     busy.value = true
     try {
-      const session = await api.register(payload)
-      applyUser(session.user)
-      bootstrapped.value = true
-      await loadMe()
+      const result = await api.register(payload)
+      return { email: result.email }
     } finally {
       busy.value = false
     }
