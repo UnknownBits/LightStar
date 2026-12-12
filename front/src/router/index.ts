@@ -30,6 +30,18 @@ const router = createRouter({
       meta: { title: '账户', requiresAuth: true },
     },
     {
+      path: '/user',
+      name: 'user-home',
+      component: () => import('@/views/UserView.vue'),
+      meta: { title: '用户主页', requiresAuth: true },
+    },
+    {
+      path: '/user/:uid',
+      name: 'user-profile',
+      component: () => import('@/views/UserView.vue'),
+      meta: { title: '用户主页', requiresAuth: true },
+    },
+    {
       path: '/console',
       name: 'console',
       component: () => import('@/views/ConsoleView.vue'),

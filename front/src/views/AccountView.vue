@@ -171,6 +171,7 @@ openProfile()
           {{ item.label }}
         </button>
         <div class="settings__nav-extra">
+          <ULink to="/user">我的主页</ULink>
           <ULink to="/">返回首页</ULink>
           <ULink to="/console">管理控制台</ULink>
         </div>

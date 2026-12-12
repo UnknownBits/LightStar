@@ -12,7 +12,7 @@ mod passkeys;
 pub use account::{
     delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
 };
-pub use misc::{health, list_users};
+pub use misc::{health, list_users, user_profile};
 pub use notes::{create_note, delete_note, list_notes, stats, update_note};
 pub use passkeys::{
     delete_passkey, list_passkeys, passkey_login_begin, passkey_login_finish,

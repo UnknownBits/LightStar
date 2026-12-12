@@ -48,6 +48,14 @@ export interface UserStats {
   passkeys: number
 }
 
+/** 用户主页的公开资料。邮箱、密码状态、通行密钥数量都不对外展示。 */
+export interface UserProfile {
+  id: string
+  display_name: string
+  created_at?: string | null
+  last_login_at?: string | null
+}
+
 interface RequestOptions {
   method?: string
   body?: unknown
@@ -146,6 +154,7 @@ export const api = {
     post<SessionResponse>('/passkeys/login/finish', payload),
   listUsers: () =>
     request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/users'),
+  userProfile: (uid: string) => request<UserProfile>(`/users/${encodeURIComponent(uid)}`),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),

@@ -272,6 +272,33 @@ pub async fn list_users(db: &Db) -> ApiResult<Vec<Value>> {
         .collect())
 }
 
+/// 用户主页展示资料。只含可公开字段；邮箱、密码哈希、密钥数量均不外泄。
+#[derive(Debug, sqlx::FromRow)]
+pub struct PublicProfileRow {
+    pub id: String,
+    pub display_name: String,
+    pub created_at: Option<String>,
+    pub last_login_at: Option<String>,
+}
+
+/// 按 ID 查询用户公开资料，不存在时返回 `None`。
+pub async fn public_profile(db: &Db, user_id: &str) -> ApiResult<Option<PublicProfileRow>> {
+    let sql = r#"
+        SELECT
+            id,
+            display_name,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at
+        FROM app_users
+        WHERE id = $1
+        LIMIT 1
+    "#;
+    Ok(sqlx::query_as::<_, PublicProfileRow>(sql)
+        .bind(user_id)
+        .fetch_optional(db.pool())
+        .await?)
+}
+
 /// 删除用户；通行密钥与笔记由外键 `ON DELETE CASCADE` 一并清理。
 pub async fn delete_user(db: &Db, user_id: &str) -> ApiResult<bool> {
     let deleted: Option<String> =

@@ -167,7 +167,7 @@ onMounted(() => {
               <ul class="recent">
                 <li v-for="row in recentUsers" :key="row.id">
                   <div class="recent-user">
-                    <strong>{{ row.display_name }}</strong>
+                    <ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink>
                     <small :title="row.email">{{ row.email }}</small>
                   </div>
                   <span class="recent-date">{{ formatDate(row.created_at) }}</span>
@@ -203,7 +203,7 @@ onMounted(() => {
                 </thead>
                 <tbody>
                   <tr v-for="row in users" :key="row.id">
-                    <td class="cell-name">{{ row.display_name }}</td>
+                    <td class="cell-name"><ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink></td>
                     <td class="cell-email" :title="row.email">{{ row.email }}</td>
                     <td class="cell-date">{{ formatDate(row.created_at) }}</td>
                     <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>

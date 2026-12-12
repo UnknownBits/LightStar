@@ -244,6 +244,7 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/stats", get(api::stats))
         .route("/users", get(api::list_users))
+        .route("/users/{uid}", get(api::user_profile))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             csrf_guard,
