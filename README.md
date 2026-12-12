@@ -12,6 +12,8 @@ cargo run                 # http://127.0.0.1:8080/api/health
 
 用户、通行密钥与笔记都保存在 PostgreSQL 中，后端通过 `sqlx` 直连，启动时自动执行 `server/migrations/` 下的迁移。连接串只保存在服务端的 `server/.env`（已被 `.gitignore` 排除），前端不接触任何数据库信息。
 
+用户 ID 使用原生 `UUID`，邮箱以小写形式存储（数据库有 `CHECK (email = lower(email))` 约束和 `lower(email)` 唯一索引兜底，应用层的注册 / 登录 / 改邮箱也会统一转小写）。
+
 建库示例（在目标 PostgreSQL 中执行，密码自行替换）：
 
 ```sql
