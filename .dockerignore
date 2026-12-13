@@ -1,0 +1,15 @@
+# 构建上下文裁剪：只把真正需要的源码送进镜像构建，同时避免密钥泄漏进层。
+.git
+.github
+.idea
+docs
+**/*.md
+
+# 依赖与产物：镜像内会重新安装 / 编译
+**/node_modules
+front/dist
+server/target
+
+# 任何环境变量文件都不进镜像（.env 含数据库与 Redis 密码）
+**/.env
+**/.env.*
