@@ -1,9 +1,13 @@
 name: Docker 生产镜像
 
 # 仅在 master 上构建生产镜像；也支持手动触发。
-# 需要 ARM 服务器时，把 platforms 改成多架构并开启 QEMU：
-#   - uses: docker/setup-qemu-action@v3
-#   platforms: linux/amd64,linux/arm64
+#
+# 多架构策略：amd64 与 arm64 分别跑在**原生** runner 上并行构建，各自按 digest
+# 推送，最后由 merge 作业用 imagetools 合成一个多架构清单。相比 QEMU 模拟，
+# Rust 编译不会慢一个数量级。
+#
+# 若仓库无法使用 arm64 runner（例如私有库配额受限），可退化为单架构，或改用
+# docker/setup-qemu-action + 在 build 步骤里写多平台（构建会明显变慢）。
 on:
   push:
     branches: [master]
@@ -33,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
@@ -55,7 +59,7 @@ jobs:
         run: cargo test
 
       - name: 安装 Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -67,15 +71,24 @@ jobs:
           npm ci
           npm run type-check
 
-  publish:
-    name: 构建并推送镜像
+  # 每个架构一个原生 runner，按 digest 推送（此时还不打标签）
+  build:
+    name: 构建 ${{ matrix.arch }}
     needs: check
-    runs-on: ubuntu-latest
-    outputs:
-      image: ${{ steps.image.outputs.ref }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # GHCR 要求镜像名为全小写，而仓库名是 UnknownBits/LightStar，必须转换
       - name: 规范化镜像名
@@ -85,10 +98,10 @@ jobs:
           echo "ref=${REGISTRY}/${name}" >> "$GITHUB_OUTPUT"
 
       - name: 启用 Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: 登录 GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -96,40 +109,121 @@ jobs:
 
       - name: 生成标签
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.ref }}
-          tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
-            type=sha,format=short,prefix=sha-
 
-      - name: 构建并推送
-        uses: docker/build-push-action@v6
+      - name: 构建并推送（按 digest）
+        id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # 只按 digest 推送，标签留给 merge 作业统一打，避免两个架构互相覆盖
+          outputs: type=image,name=${{ steps.image.outputs.ref }},push-by-digest=true,name-canonical=true,push=true
+          # 每个架构用独立的缓存作用域，否则并行构建会互相覆盖缓存
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+          # 默认会额外生成 SLSA provenance 证明清单，在 registry 里表现为
+          # platform=unknown/unknown 的第二个条目。容易被误当作可运行镜像引用，
+          # 这里关掉。将来要做镜像签名/合规审计时改回 true。
+          provenance: false
 
-      # 手动触发时可额外产出 tar，便于 scp 到无 registry 的服务器
-      - name: 导出镜像 tar
-        if: inputs.export_tar
+      - name: 记录本架构 digest
         run: |
-          short="$(echo "${GITHUB_SHA}" | cut -c1-7)"
-          image="${{ steps.image.outputs.ref }}:sha-${short}"
+          digest="${{ steps.build.outputs.digest }}"
+          if [ -z "$digest" ]; then
+            echo "构建未产出 digest" >&2
+            exit 1
+          fi
+          mkdir -p "${{ runner.temp }}/digests"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - name: 上传 digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+      # 手动触发时额外产出 tar，便于 scp 到无 registry 的服务器。
+      # 多架构镜像无法用一个 tar 表达，这里固定导出 amd64。
+      - name: 导出镜像 tar
+        if: inputs.export_tar && matrix.arch == 'amd64'
+        run: |
+          image="${{ steps.image.outputs.ref }}@${{ steps.build.outputs.digest }}"
           docker pull "$image"
           docker save "$image" | gzip -9 > lightstar-image.tar.gz
           echo "IMAGE_REF=${image}" >> "$GITHUB_ENV"
           ls -lh lightstar-image.tar.gz
 
       - name: 上传镜像产物
-        if: inputs.export_tar
-        uses: actions/upload-artifact@v4
+        if: inputs.export_tar && matrix.arch == 'amd64'
+        uses: actions/upload-artifact@v7
         with:
           name: lightstar-image-${{ github.sha }}
           path: lightstar-image.tar.gz
           retention-days: 14
+
+  # 把各架构的 digest 合成一个 manifest list，并打上最终标签
+  merge:
+    name: 合并多架构清单
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 规范化镜像名
+        id: image
+        run: |
+          name="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "ref=${REGISTRY}/${name}" >> "$GITHUB_OUTPUT"
+
+      - name: 启用 Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 下载各架构 digest
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: 生成标签
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.ref }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
+            type=sha,format=short,prefix=sha-
+
+      - name: 创建多架构清单并打标签
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          META_JSON: ${{ steps.meta.outputs.json }}
+        run: |
+          digests=$(printf '%s@sha256:%s ' "${{ steps.image.outputs.ref }}" *)
+          echo "参与合并的 digest：$digests"
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META_JSON") \
+            $digests
+
+      - name: 输出结果
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          first="$(printf '%s\n' "$TAGS" | head -n1)"
+          if [ -z "$first" ]; then
+            echo "没有生成标签，跳过检查" >&2
+            exit 0
+          fi
+          docker buildx imagetools inspect "$first"
