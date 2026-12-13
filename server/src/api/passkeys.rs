@@ -294,14 +294,53 @@ pub async fn passkey_login_finish(
         alg: row.alg as i64,
     };
 
+    // 计数器超出 u32 只可能来自异常数据；饱和处理比截断取模更安全。
+    let stored_count = u32::try_from(row.sign_count).unwrap_or(u32::MAX);
+
     let outcome = passkey::verify_assertion(
         &req.credential,
         &challenge,
         &state.allowed_origins,
         &state.rp_id,
         &stored,
-        row.sign_count.max(0) as u32,
+        stored_count,
+        row.backup_eligible,
     )?;
+
+    // 计数器异常先落审计，再按凭证类型决定是否阻断。
+    // 同步型凭证的计数器不可靠，只记录风险；设备绑定凭证按克隆风险拒绝。
+    if outcome.counter.is_regression() {
+        let blocked = outcome.counter.blocks_login();
+        tracing::warn!(
+            user = %user_id,
+            credential = %row.id,
+            stored = outcome.counter.stored,
+            presented = outcome.counter.presented,
+            policy = outcome.counter.policy.as_str(),
+            blocked,
+            "通行密钥签名计数器未递增"
+        );
+        audit_or_warn(
+            &state,
+            Some(&user_id),
+            repo::AUDIT_PASSKEY_COUNTER_REGRESSION,
+            Some(&row.id),
+            json!({
+                "stored": outcome.counter.stored,
+                "presented": outcome.counter.presented,
+                "policy": outcome.counter.policy.as_str(),
+                "backup_eligible": row.backup_eligible,
+                "backup_state": outcome.backup_state,
+                "aaguid": &row.aaguid,
+                "blocked": blocked,
+            }),
+        )
+        .await;
+
+        if blocked {
+            return Err(ApiError::unauthorized("检测到计数器异常，可能是克隆的凭证"));
+        }
+    }
 
     // 同步型凭证的备份状态可能在两次登录之间变化，登录时顺手刷新。
     repo::update_passkey(

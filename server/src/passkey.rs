@@ -397,9 +397,82 @@ pub struct AssertionOutcome {
     pub sign_count: u32,
     /// 本次断言时凭证是否处于「已备份」状态；用于持续反映同步状态变化。
     pub backup_state: bool,
+    /// 计数器检查结果。验证函数只负责检测，是否阻断由调用方按策略决定，
+    /// 这样被拒绝的登录也能先写入审计。
+    pub counter: CounterCheck,
+}
+
+/// 计数器策略：由注册时记录的可备份属性决定。
+///
+/// WebAuthn 把「计数器不递增」定义为**克隆信号而非证据**。同步型通行密钥
+/// （iCloud 钥匙串、Google 密码管理器等）的计数器通常恒为 0，不能据此拒绝
+/// 登录；设备绑定凭证的计数器才有参考价值，可以按更严格的策略处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CounterPolicy {
+    /// 可同步凭证（backup_eligible = true）：异常只记录，不阻断。
+    Synced,
+    /// 设备绑定凭证（backup_eligible = false）：异常按克隆风险拒绝。
+    DeviceBound,
+    /// 历史数据（backup_eligible 未知）：沿用改造前的宽松规则。
+    Unknown,
+}
+
+impl CounterPolicy {
+    pub fn from_backup_eligible(backup_eligible: Option<bool>) -> Self {
+        match backup_eligible {
+            Some(true) => Self::Synced,
+            Some(false) => Self::DeviceBound,
+            None => Self::Unknown,
+        }
+    }
+
+    /// 稳定的审计标识，避免把 `Debug` 输出写进日志后随重构漂移。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Synced => "synced",
+            Self::DeviceBound => "device_bound",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// 一次断言的计数器检查结果。
+#[derive(Debug, Clone, Copy)]
+pub struct CounterCheck {
+    pub stored: u32,
+    pub presented: u32,
+    pub policy: CounterPolicy,
+}
+
+impl CounterCheck {
+    /// 是否为需要关注的回退/停滞。
+    ///
+    /// 同步凭证的 0 是正常值；设备绑定凭证一旦有过正计数，回到 0 同样异常。
+    pub fn is_regression(self) -> bool {
+        match self.policy {
+            // 同步凭证：只把「非零且不递增」当作可疑，0 视为未实现计数器。
+            CounterPolicy::Synced => {
+                self.stored > 0 && self.presented > 0 && self.presented <= self.stored
+            }
+            // 设备绑定：出现过计数后，新值必须严格更大（含新值 0 的情况）。
+            CounterPolicy::DeviceBound => self.stored > 0 && self.presented <= self.stored,
+            // 历史数据：保持改造前的行为，双方非零才比较，避免把恒 0 误判为克隆。
+            CounterPolicy::Unknown => {
+                self.stored > 0 && self.presented > 0 && self.presented <= self.stored
+            }
+        }
+    }
+
+    /// 是否应阻断本次登录。同步凭证只记录风险信号，不阻断。
+    pub fn blocks_login(self) -> bool {
+        self.is_regression() && self.policy != CounterPolicy::Synced
+    }
 }
 
 /// 校验断言响应，返回新的签名计数器与备份状态。
+///
+/// 计数器回退不会在这里直接返回错误：调用方应检查 `outcome.counter`，
+/// 先记录审计，再决定是否拒绝。
 pub fn verify_assertion(
     credential: &serde_json::Value,
     expected_challenge: &str,
@@ -407,6 +480,7 @@ pub fn verify_assertion(
     rp_id: &str,
     stored: &PublicKey,
     stored_count: u32,
+    backup_eligible: Option<bool>,
 ) -> ApiResult<AssertionOutcome> {
     let response = credential
         .get("response")
@@ -447,14 +521,14 @@ pub fn verify_assertion(
     // 公钥已经是原始字节，直接验签，不再经过 base64 解码。
     verify_signature(&stored.cose, &signed, &signature, stored.alg)?;
 
-    // 计数器回退检查：备份型通行密钥计数器恒为 0，此时跳过比较。
-    if stored_count != 0 && auth_data.sign_count != 0 && auth_data.sign_count <= stored_count {
-        return Err(ApiError::unauthorized("检测到计数器异常，可能是克隆的凭证"));
-    }
-
     Ok(AssertionOutcome {
         sign_count: auth_data.sign_count,
         backup_state: auth_data.backup_state(),
+        counter: CounterCheck {
+            stored: stored_count,
+            presented: auth_data.sign_count,
+            policy: CounterPolicy::from_backup_eligible(backup_eligible),
+        },
     })
 }
 
@@ -651,9 +725,18 @@ mod tests {
 
         let stored = public_key_of(&verified);
         let assertion = assertion_response(&challenge, &key, 1);
-        let outcome =
-            verify_assertion(&assertion, &challenge, &origins, RP_ID, &stored, 0).unwrap();
+        let outcome = verify_assertion(
+            &assertion,
+            &challenge,
+            &origins,
+            RP_ID,
+            &stored,
+            0,
+            Some(verified.backup_eligible),
+        )
+        .unwrap();
         assert_eq!(outcome.sign_count, 1);
+        assert!(!outcome.counter.is_regression(), "首次计数不应被判定为回退");
     }
 
     #[test]
@@ -718,7 +801,8 @@ mod tests {
                 &origins,
                 RP_ID,
                 &public_key_of(&verified),
-                0
+                0,
+                Some(verified.backup_eligible),
             )
             .is_err(),
             "认证缺少 UV 必须被拒绝"
@@ -732,6 +816,7 @@ mod tests {
             RP_ID,
             &public_key_of(&verified),
             0,
+            Some(verified.backup_eligible),
         )
         .unwrap();
         assert_eq!(outcome.sign_count, 1);
@@ -769,25 +854,93 @@ mod tests {
                 &origins,
                 RP_ID,
                 &public_key_of(&verified),
-                0
+                0,
+                Some(verified.backup_eligible),
             )
             .is_err(),
             "签名被篡改必须被拒绝"
         );
+    }
 
-        // 签名计数器回退
-        let replay = assertion_response(&challenge, &key, 1);
-        assert!(
-            verify_assertion(
-                &replay,
-                &challenge,
-                &origins,
-                RP_ID,
-                &public_key_of(&verified),
-                5
-            )
-            .is_err(),
-            "计数器回退必须被拒绝"
+    /// 用已注册的凭证验证一次断言，返回计数器检查结果。
+    fn counter_check(
+        registered: &RegisteredCredential,
+        key: &SigningKey,
+        stored: u32,
+        presented: u32,
+        backup_eligible: Option<bool>,
+    ) -> CounterCheck {
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+        let assertion = assertion_response(&challenge, key, presented);
+        let outcome = verify_assertion(
+            &assertion,
+            &challenge,
+            &origins,
+            RP_ID,
+            &public_key_of(registered),
+            stored,
+            backup_eligible,
+        )
+        .unwrap();
+        assert_eq!(outcome.sign_count, presented);
+        outcome.counter
+    }
+
+    #[test]
+    fn counter_policy_is_layered_by_backup_eligibility() {
+        let key = SigningKey::from_bytes(&[17u8; 32].into()).unwrap();
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+
+        // 设备绑定凭证：注册时没有 BE 标志。
+        let device = registration_response(&challenge, &key);
+        let device = verify_registration(&device, &challenge, &origins, RP_ID).unwrap();
+        assert!(!device.backup_eligible);
+
+        let check = counter_check(&device, &key, 5, 5, Some(false));
+        assert!(check.is_regression(), "计数停滞是克隆信号");
+        assert!(check.blocks_login(), "设备绑定凭证应拒绝计数停滞");
+
+        let check = counter_check(&device, &key, 5, 0, Some(false));
+        assert!(check.blocks_login(), "设备绑定凭证把计数清零必须拒绝");
+
+        let check = counter_check(&device, &key, 0, 0, Some(false));
+        assert!(!check.is_regression(), "始终为 0 的设备绑定凭证不算回退");
+
+        // 同步凭证：BE + BS。
+        let synced = registration_response_full(
+            &challenge,
+            &key,
+            FLAG_UP | FLAG_UV | FLAG_AT | FLAG_BE | FLAG_BS,
+            [0u8; 16],
+        );
+        let synced = verify_registration(&synced, &challenge, &origins, RP_ID).unwrap();
+        assert!(synced.backup_eligible);
+
+        let check = counter_check(&synced, &key, 5, 3, Some(true));
+        assert!(check.is_regression(), "同步凭证的计数回退仍应被记录");
+        assert!(!check.blocks_login(), "同步凭证不因计数器阻断登录");
+
+        let check = counter_check(&synced, &key, 5, 0, Some(true));
+        assert!(!check.is_regression(), "同步凭证恒 0 是正常现象");
+
+        // 历史数据：backup_eligible 未知，沿用旧的宽松规则。
+        let check = counter_check(&device, &key, 5, 0, None);
+        assert!(!check.is_regression(), "历史数据保持旧的宽松行为");
+        let check = counter_check(&device, &key, 5, 5, None);
+        assert!(check.blocks_login());
+        assert_eq!(
+            CounterPolicy::from_backup_eligible(Some(false)).as_str(),
+            "device_bound"
+        );
+        assert_eq!(
+            CounterPolicy::from_backup_eligible(Some(true)).as_str(),
+            "synced"
+        );
+        assert_eq!(
+            CounterPolicy::from_backup_eligible(None).as_str(),
+            "unknown"
         );
     }
 }

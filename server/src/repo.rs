@@ -36,6 +36,8 @@ const PASSKEY_COLUMNS: &str = r#"
 /// 审计事件名。集中定义，避免各处拼写漂移。
 pub const AUDIT_PASSKEY_REGISTERED: &str = "passkey_registered";
 pub const AUDIT_PASSKEY_DELETED: &str = "passkey_deleted";
+/// 断言返回的计数器没有严格递增；是否阻断登录取决于凭证类型。
+pub const AUDIT_PASSKEY_COUNTER_REGRESSION: &str = "passkey_counter_regression";
 
 const NOTE_COLUMNS: &str = r#"
     id, owner_id::text AS owner_id, title, content, pinned,
@@ -145,6 +147,9 @@ pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<PasskeyRo
 }
 
 /// 登录时更新计数器与备份状态；`backup_state` 为 `None` 时保持原值。
+///
+/// 计数器是单调高水位：`GREATEST` 保证即使收到 0、或并发请求乱序落库，
+/// 已存的正计数也不会被覆盖回退，否则后续的克隆检测会永久失效。
 pub async fn update_passkey(
     db: &Db,
     id: &str,
@@ -153,7 +158,7 @@ pub async fn update_passkey(
 ) -> ApiResult<()> {
     sqlx::query(
         "UPDATE user_passkeys
-         SET sign_count = $2,
+         SET sign_count = GREATEST(sign_count, $2),
              backup_state = COALESCE($3, backup_state),
              last_used_at = now()
          WHERE id = $1",
@@ -451,6 +456,23 @@ mod tests {
         let reread = passkey_by_id(&db, &row.id).await.unwrap().unwrap();
         assert_eq!(reread.sign_count, 3);
         assert_eq!(reread.backup_state, Some(true));
+
+        // 计数器是单调高水位：0 和更小的值都不能覆盖已存计数。
+        update_passkey(&db, &row.id, 0, None).await.unwrap();
+        update_passkey(&db, &row.id, 2, None).await.unwrap();
+        let reread = passkey_by_id(&db, &row.id).await.unwrap().unwrap();
+        assert_eq!(reread.sign_count, 3, "计数器不得回退");
+        assert_eq!(reread.backup_state, Some(true), "None 应保持原备份状态");
+
+        // 并发落库乱序时，GREATEST 仍应保留最大值。
+        let (first, second) = tokio::join!(
+            update_passkey(&db, &row.id, 11, None),
+            update_passkey(&db, &row.id, 4, None),
+        );
+        first.unwrap();
+        second.unwrap();
+        let reread = passkey_by_id(&db, &row.id).await.unwrap().unwrap();
+        assert_eq!(reread.sign_count, 11, "乱序更新必须保留高水位");
 
         // 审计写入
         audit(
