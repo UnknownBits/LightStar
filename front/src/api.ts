@@ -14,11 +14,17 @@ export class ApiError extends Error {
 
 export type AccountStatus = 'active' | 'disabled' | 'unverified'
 
+export type Role = 'user' | 'moderator' | 'admin' | 'super'
+
 export interface PublicUser {
   id: string
   email: string
   display_name: string
   status: AccountStatus
+  /** 账户角色；权限由其层级继承而来 */
+  role: Role
+  /** 服务端算出的最终有效权限（角色授权 ∪ 个人 allow − 个人 deny） */
+  permissions: string[]
   created_at?: string | null
   has_password: boolean
   passkey_count: number
@@ -49,6 +55,36 @@ export interface UserStats {
   notes: number
   pinned: number
   passkeys: number
+}
+
+/** 权限目录中的一项。 */
+export interface PermissionEntry {
+  permission: string
+  description: string
+}
+
+export interface RoleEntry {
+  name: Role
+  rank: number
+}
+
+export interface OverrideEntry {
+  permission: string
+  effect: 'allow' | 'deny'
+}
+
+/** 某个用户的授权视图（GET/PUT/DELETE /api/permissions/{uid}）。 */
+export interface AuthorizationView {
+  user_id: string
+  display_name?: string
+  role: Role
+  overrides: OverrideEntry[]
+  effective: string[]
+}
+
+export interface PermissionCatalog {
+  permissions: PermissionEntry[]
+  roles: RoleEntry[]
 }
 
 /** 用户主页的公开资料。邮箱、密码状态、通行密钥数量都不对外展示。 */
@@ -159,8 +195,18 @@ export const api = {
     ),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
+  /** 用户列表。邮箱只在持有 user:email:read 时才出现在响应里。 */
   listUsers: () =>
-    request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/users'),
+    request<{
+      users: Array<
+        Omit<PublicUser, 'email' | 'has_password' | 'passkey_count'> & {
+          email?: string
+          has_password: boolean
+          passkey_count: number
+          last_login_at?: string | null
+        }
+      >
+    }>('/users'),
   userProfile: (uid: string) => request<UserProfile>(`/users/${encodeURIComponent(uid)}`),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
@@ -171,6 +217,22 @@ export const api = {
   updateMailSettings: (payload: Partial<MailSettingsUpdate>) =>
     request<MailSettingsView>('/admin/mail', { method: 'PATCH', body: payload }),
   sendTestMail: (to: string) => post<{ ok: boolean; delivered: string }>('/admin/mail/test', { to }),
+
+  permissionCatalog: () => request<PermissionCatalog>('/permissions'),
+  userAuthorization: (uid: string) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`),
+  setUserAuthorization: (
+    uid: string,
+    payload: { role: Role; overrides: OverrideEntry[] },
+  ) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  clearUserAuthorization: (uid: string) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    }),
 }
 
 export interface MailSettingsView {

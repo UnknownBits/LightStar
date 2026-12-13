@@ -9,9 +9,13 @@ use argon2::Argon2;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use rand::RngCore;
 
 use crate::error::{ApiError, ApiResult};
 use crate::models::AccountStatus;
+use crate::permissions::{self, Role};
 use crate::repo;
 use crate::session::SESSION_MAX_SECS;
 use crate::state::AppState;
@@ -19,14 +23,31 @@ use crate::state::AppState;
 /// 会话 Cookie 的名称。
 pub const SESSION_COOKIE: &str = "lightstar_session";
 
-/// 当前登录用户。只带用户 ID 与当前会话句柄，其余信息由 handler 按需查库。
+/// 当前登录用户及其授权快照。
+///
+/// 权限在每次请求时现算，不做缓存：管理员改权后，下一次请求立即生效。
 #[derive(Debug, Clone)]
 pub struct AuthUser {
     pub id: String,
-    /// 当前会话的公开句柄（不是 Cookie 中的会话 ID），用于在设备列表中标记「当前设备」。
+    /// 当前会话的公开句柄（不是 Cookie 中的会话 ID）。
     pub session_id: String,
-    /// 是否为管理员。与会话一起在每个请求中解析，避免管理接口各自查库。
-    pub is_admin: bool,
+    pub role: Role,
+    pub permissions: Vec<String>,
+}
+
+impl AuthUser {
+    pub fn can(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|granted| granted == permission)
+    }
+
+    /// 缺少权限时统一返回 403，并在消息里点明缺的是哪一个，便于排查。
+    pub fn require(&self, permission: &str) -> ApiResult<()> {
+        if self.can(permission) {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden(format!("缺少权限：{permission}")))
+        }
+    }
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -46,16 +67,16 @@ impl FromRequestParts<AppState> for AuthUser {
             .await?
             .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
 
-        // 状态以数据库为准：管理员在库里禁用账户后，下一次请求立刻失效。
-        // 这里只查状态列，避免每个请求都读取密码哈希等敏感字段。
-        let Some(status) = repo::user_account_status(&state.db, &session.user_id).await? else {
+        // 状态、角色、角色授权、个人覆盖一次取回。
+        let Some(snapshot) = repo::authorization_snapshot(&state.db, &session.user_id).await?
+        else {
             if let Err(err) = state.sessions.revoke(&sid).await {
                 tracing::error!(%err.message, "账户不存在时会话吊销失败");
             }
             return Err(ApiError::unauthorized("账户不存在"));
         };
 
-        if status.is_disabled() {
+        if snapshot.status.is_disabled() {
             // 禁用是全局动作：任意一个会话发现后，吊销该用户全部会话。
             if let Err(err) = state.sessions.revoke_user(&session.user_id).await {
                 tracing::error!(%err.message, user = %session.user_id, "禁用账户时会话吊销失败");
@@ -63,14 +84,28 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(disabled_account_error());
         }
 
-        let is_admin = repo::user_is_admin(&state.db, &session.user_id).await?;
+        let permissions = permissions::effective_permissions(
+            &snapshot.role_permissions,
+            &snapshot.allows,
+            &snapshot.denies,
+        );
 
         Ok(AuthUser {
             id: session.user_id,
             session_id: session.handle,
-            is_admin,
+            role: snapshot.role,
+            permissions,
         })
     }
+}
+
+/// 生成一次性展示的随机密码（24 字节随机，base64url 后 32 字符）。
+///
+/// 只在两处使用：创建 super 账户、`reset-password` 命令。
+pub fn generate_password() -> String {
+    let mut buf = [0u8; 24];
+    rand::rngs::OsRng.fill_bytes(&mut buf);
+    URL_SAFE_NO_PAD.encode(buf)
 }
 
 /// 禁用账户的统一错误。未验证账户仍可正常使用，只是展示状态。
@@ -83,15 +118,6 @@ pub fn ensure_account_enabled(status: AccountStatus) -> ApiResult<()> {
         return Err(disabled_account_error());
     }
     Ok(())
-}
-
-/// 管理接口统一权限校验。
-pub fn ensure_admin(user: &AuthUser) -> ApiResult<()> {
-    if user.is_admin {
-        Ok(())
-    } else {
-        Err(ApiError::forbidden("需要管理员权限"))
-    }
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::permissions::Role;
+
 /// 账户状态。数据库里存小写文本，Rust 侧集中转换，避免各处比较裸字符串。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -47,8 +49,6 @@ pub struct UserRow {
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_login_at: Option<String>,
-    #[serde(default)]
-    pub is_admin: bool,
 }
 
 impl UserRow {
@@ -104,6 +104,10 @@ pub struct PublicUser {
     pub email: String,
     pub display_name: String,
     pub status: AccountStatus,
+    /// 账户角色；权限由角色层级继承而来。
+    pub role: Role,
+    /// 服务端算出的最终有效权限，前端只用于显隐，不作为判定依据。
+    pub permissions: Vec<String>,
     #[serde(default)]
     pub email_verified_at: Option<String>,
     pub created_at: Option<String>,
@@ -112,12 +116,20 @@ pub struct PublicUser {
 }
 
 impl PublicUser {
-    pub fn from_row(row: &UserRow, passkey_count: usize) -> Self {
+    /// `role` / `permissions` 由调用方从授权快照算出后传入，避免这里再查一次库。
+    pub fn from_row(
+        row: &UserRow,
+        passkey_count: usize,
+        role: Role,
+        permissions: Vec<String>,
+    ) -> Self {
         Self {
             id: row.id.clone(),
             email: row.email.clone(),
             display_name: row.display_name.clone(),
             status: row.account_status(),
+            role,
+            permissions,
             email_verified_at: row.email_verified_at.clone(),
             created_at: row.created_at.clone(),
             has_password: row.password_hash.is_some(),

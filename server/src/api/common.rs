@@ -6,6 +6,7 @@ use axum::http::HeaderMap;
 use crate::auth;
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PublicUser, SessionResponse, UserRow};
+use crate::permissions::{self, Role};
 use crate::repo;
 use crate::session;
 use crate::state::AppState;
@@ -27,11 +28,35 @@ pub fn normalize_email_shared(raw: &str) -> ApiResult<String> {
     Ok(email)
 }
 
+/// 读取用户的角色与最终有效权限。
+///
+/// 用户不存在时按最小权限返回，避免调用方在这里额外处理 `Option`。
+async fn authorization_of(state: &AppState, user_id: &str) -> ApiResult<(Role, Vec<String>)> {
+    let Some(snapshot) = repo::authorization_snapshot(&state.db, user_id).await? else {
+        return Ok((Role::User, Vec::new()));
+    };
+    let role = snapshot.role;
+    let permissions = permissions::effective_permissions(
+        &snapshot.role_permissions,
+        &snapshot.allows,
+        &snapshot.denies,
+    );
+    Ok((role, permissions))
+}
+
 pub(super) async fn build_session(state: &AppState, user: UserRow) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
+    let (role, permissions) = authorization_of(state, &user.id).await?;
     Ok(SessionResponse {
-        user: PublicUser::from_row(&user, passkeys),
+        user: PublicUser::from_row(&user, passkeys, role, permissions),
     })
+}
+
+/// 构造对外用户视图，保证 `role` / `permissions` 与实际授权一致。
+pub(super) async fn public_user(state: &AppState, user: &UserRow) -> ApiResult<PublicUser> {
+    let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
+    let (role, permissions) = authorization_of(state, &user.id).await?;
+    Ok(PublicUser::from_row(user, passkeys, role, permissions))
 }
 
 /// 从 User-Agent 解析一个可读的设备描述（只保存解析结果，不保存原始 UA）。

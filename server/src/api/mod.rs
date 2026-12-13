@@ -9,6 +9,7 @@ mod email;
 mod misc;
 mod notes;
 mod passkeys;
+mod permissions;
 
 pub use account::{
     delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
@@ -19,4 +20,8 @@ pub use notes::{create_note, delete_note, list_notes, stats, update_note};
 pub use passkeys::{
     delete_passkey, list_passkeys, passkey_login_begin, passkey_login_finish,
     passkey_register_begin, passkey_register_finish,
+};
+pub use permissions::{
+    catalog as permission_catalog, delete_user_overrides as clear_user_authorization,
+    get_user as get_user_authorization, put_user as set_user_authorization,
 };

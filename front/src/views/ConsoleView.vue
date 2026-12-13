@@ -10,7 +10,10 @@ import { accountStatusLabel } from '@/utils/account-status'
 const auth = useAuthStore()
 type ViewKey = 'overview' | 'users' | 'mail'
 
-const users = ref<Array<PublicUser & { last_login_at?: string | null }>>([])
+/** 用户列表行：邮箱仅在有 user:email:read 权限时才返回。 */
+type UserListRow = PublicUser & { last_login_at?: string | null }
+
+const users = ref<Array<Omit<UserListRow, 'email'> & { email?: string }>>([])
 const activeView = ref<ViewKey>('overview')
 const sidebarCollapsed = ref(false)
 const error = ref('')
@@ -270,7 +273,7 @@ onMounted(() => {
                 <li v-for="row in recentUsers" :key="row.id">
                   <div class="recent-user">
                     <ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink>
-                    <small :title="row.email">{{ row.email }}</small>
+                    <small :title="row.email">{{ row.email ?? '—' }}</small>
                   </div>
                   <span class="recent-date">{{ formatDate(row.created_at) }}</span>
                 </li>
@@ -310,7 +313,7 @@ onMounted(() => {
                 <tbody>
                   <tr v-for="row in users" :key="row.id">
                     <td class="cell-name"><ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink></td>
-                    <td class="cell-email" :title="row.email">{{ row.email }}</td>
+                    <td class="cell-email" :title="row.email">{{ row.email ?? '—' }}</td>
                     <td>
                       <span class="status-badge" :class="`status-badge--${row.status}`">
                         {{ accountStatusLabel(row.status) }}
@@ -551,13 +554,21 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field--wide { grid-column: 1 / -1; }
 .field label { color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.field input, .field select, .field textarea {
+.field input:not([type="checkbox"]), .field select, .field textarea {
   width: 100%; padding: 9px 11px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface-strong);
   color: var(--text); font: inherit; outline: 0;
 }
 .field small { color: var(--text-muted); font-size: 11px; }
-.switch-line { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+.switch-line {
+  display: flex; flex-direction: row; align-items: center; gap: 8px;
+  width: auto; padding: 6px 0;
+  color: var(--text); font-size: 13px; cursor: pointer;
+}
+.switch-line input[type="checkbox"] {
+  width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
 .mail-subtitle { margin: 18px 0 4px; font-size: 14px; }
 .verify-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .verify-box input { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-strong); color: var(--text); font: inherit; outline: 0; }

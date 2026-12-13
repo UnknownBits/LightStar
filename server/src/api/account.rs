@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::common::{build_session, normalize_email_shared, start_session};
 use crate::auth::{self, clear_session_headers, AuthUser};
 use crate::error::{ApiError, ApiResult};
-use crate::models::{PasskeyView, PublicUser, SessionResponse};
+use crate::models::{PasskeyView, SessionResponse};
 use crate::repo;
 use crate::state::AppState;
 use rand::Rng;
@@ -143,7 +143,7 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json
     let passkeys = repo::passkeys_for_user(&state.db, &user.id).await?;
     let (note_count, pinned) = repo::note_stats(&state.db, &user.id).await?;
 
-    let public = PublicUser::from_row(&row, passkeys.len());
+    let public = super::common::public_user(&state, &row).await?;
 
     Ok(Json(json!({
         "user": public,
@@ -290,9 +290,8 @@ pub async fn update_me(
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
-    let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
     Ok((
         headers,
-        Json(json!({ "ok": true, "user": PublicUser::from_row(&fresh, passkeys) })),
+        Json(json!({ "ok": true, "user": super::common::public_user(&state, &fresh).await? })),
     ))
 }

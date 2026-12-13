@@ -87,7 +87,49 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 - 邮件通道在「控制台 → 邮件设置」中配置，支持 SMTP 与通用邮件服务商 HTTP API；密钥用 `MAIL_SETTINGS_KEY` 加密后入库，接口只返回是否已设置。
 - 开发环境若邮件通道不可用，验证码会打印到服务端日志（`warn` 级），方便本地联调。
 
-管理员账户由 `ADMIN_EMAIL` 在启动时指定（控制台与邮件配置接口要求管理员权限）。相关接口：
+### 授权（RBAC）
+
+权限在每次请求时现算，不缓存：改权后下一次请求立即生效。
+
+- 角色按层级继承：`user(10)` → `moderator(20)` → `admin(30)` → `super(40)`，高层级自动获得低层级的全部权限。
+- 有效权限 = `(角色继承授权 ∪ 个人 allow) − 个人 deny`，**deny 恒胜**。
+- 权限清单是唯一事实源（`permission_catalog`），写接口只接受目录中已存在的权限名，避免出现"配了但不生效"的幽灵权限。
+- 管理员动作全部写入 `audit_logs`。
+
+| 接口 | 需要权限 | 说明 |
+| --- | --- | --- |
+| `GET /api/permissions` | `user:permission:update` | 权限目录与角色清单 |
+| `GET /api/permissions/{uid}` | `user:permission:update` | 某人的角色、覆盖与最终有效权限 |
+| `PUT /api/permissions/{uid}` | `user:permission:update`（改角色时另需 `user:role:update`） | 原子替换角色与覆盖 |
+| `DELETE /api/permissions/{uid}` | `user:permission:update` | 清空覆盖，保留角色 |
+| `GET /api/users` | `user:read` | 用户列表；邮箱需 `user:email:read` 才返回 |
+| `/api/admin/mail*` | `mail:settings:read` / `write` / `mail:test` | 邮件通道配置 |
+
+**层级保护**（纯应用层，不需要数据库触发器）：
+
+- 只能修改角色层级**严格低于**自己的用户；
+- 不能修改自己（super 因此也降不了自己）；
+- 只能授予自己拥有的权限，且只能设置严格低于自己的角色；
+- 降级最后一个具备管理能力的账户会被拒绝。
+
+由此 `super` 天然不可降级、不可删除：系统里不存在比它更高的角色。
+
+### 根账户（super）
+
+首次启动时，若 `user_roles` 中还没有 `super`：
+
+1. 生成随机初始密码，用 `SUPER_EMAIL` 创建账户（`active` + 邮箱已标记验证）；
+2. 把随机密码打印到标准输出，**只显示这一次**。
+
+已有同邮箱账户时只提升角色、**绝不覆盖密码**（避免改环境变量接管账号）。忘记密码时在服务器执行：
+
+```bash
+lightstar-server reset-password
+```
+
+该命令只重置 super 账户、不接受任何参数，并会吊销该账户的全部既有会话。
+
+### 邮箱验证相关接口
 
 | 接口 | 说明 |
 | --- | --- |

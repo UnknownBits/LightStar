@@ -10,7 +10,7 @@ use super::common::normalize_email_shared;
 use crate::auth::{self, AuthUser};
 use crate::error::{ApiError, ApiResult};
 use crate::mailer::{self, MailSettings, Mailer};
-use crate::models::PublicUser;
+use crate::permissions;
 use crate::repo;
 use crate::state::AppState;
 
@@ -158,9 +158,8 @@ pub async fn verify_code(
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
         .ok_or_else(|| ApiError::internal("读取更新后的用户失败"))?;
-    let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
     Ok(Json(
-        json!({ "ok": true, "user": PublicUser::from_row(&fresh, passkeys) }),
+        json!({ "ok": true, "user": super::common::public_user(&state, &fresh).await? }),
     ))
 }
 
@@ -216,7 +215,7 @@ pub async fn get_mail_settings(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> ApiResult<Json<MailSettingsView>> {
-    auth::ensure_admin(&user)?;
+    user.require(permissions::MAIL_SETTINGS_READ)?;
     let row = repo::mail_settings(&state.db).await?;
     Ok(Json(row.into()))
 }
@@ -243,7 +242,7 @@ pub async fn update_mail_settings(
     user: AuthUser,
     Json(req): Json<MailSettingsUpdate>,
 ) -> ApiResult<Json<MailSettingsView>> {
-    auth::ensure_admin(&user)?;
+    user.require(permissions::MAIL_SETTINGS_WRITE)?;
     let current = repo::mail_settings(&state.db).await?;
 
     let provider = match req.provider.as_deref() {
@@ -312,7 +311,7 @@ pub async fn send_test_mail(
     user: AuthUser,
     Json(req): Json<TestMailRequest>,
 ) -> ApiResult<Json<Value>> {
-    auth::ensure_admin(&user)?;
+    user.require(permissions::MAIL_TEST)?;
     let to = normalize_email_shared(&req.to)?;
     let settings = load_settings_async(&state).await?;
     settings.validate()?;

@@ -45,7 +45,7 @@ const router = createRouter({
       path: '/console',
       name: 'console',
       component: () => import('@/views/ConsoleView.vue'),
-      meta: { title: '管理控制台', requiresAuth: true },
+      meta: { title: '管理控制台', requiresAuth: true, requiresManager: true },
     },
     {
       path: '/admin',
@@ -67,6 +67,10 @@ router.beforeEach(async (to) => {
   await auth.bootstrap()
   if (!auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  // 前端只是 UX 层：真正的权限判定在服务端，这里挡掉无权访问的页面入口。
+  if (to.meta.requiresManager && !auth.canManage) {
+    return { name: 'account' }
   }
   return true
 })
