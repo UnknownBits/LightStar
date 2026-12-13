@@ -342,6 +342,18 @@ pub async fn passkey_login_finish(
         }
     }
 
+    let user = repo::user_by_id(&state.db, &user_id)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
+
+    // 断言通过后再检查状态：禁用账户不应刷新计数器、最后登录时间或建立会话。
+    if let Err(err) = crate::auth::ensure_account_enabled(user.account_status()) {
+        if let Err(revoke_err) = state.sessions.revoke_user(&user.id).await {
+            tracing::error!(%revoke_err.message, user = %user.id, "禁用账户登录时会话吊销失败");
+        }
+        return Err(err);
+    }
+
     // 同步型凭证的备份状态可能在两次登录之间变化，登录时顺手刷新。
     repo::update_passkey(
         &state.db,
@@ -350,10 +362,6 @@ pub async fn passkey_login_finish(
         Some(outcome.backup_state),
     )
     .await?;
-
-    let user = repo::user_by_id(&state.db, &user_id)
-        .await?
-        .ok_or_else(|| ApiError::unauthorized("账户不存在"))?;
 
     repo::touch_login(&state.db, &user.id).await?;
     let headers = start_session(&state, &user.id, &headers).await?;

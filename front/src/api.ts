@@ -12,10 +12,13 @@ export class ApiError extends Error {
   }
 }
 
+export type AccountStatus = 'active' | 'disabled' | 'unverified'
+
 export interface PublicUser {
   id: string
   email: string
   display_name: string
+  status: AccountStatus
   created_at?: string | null
   has_password: boolean
   passkey_count: number

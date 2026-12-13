@@ -6,6 +6,7 @@ import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
 import { ApiError, api, type SessionView } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { accountStatusLabel } from '@/utils/account-status'
 import { describeWebAuthnError } from '@/utils/webauthn'
 
 type Section = 'profile' | 'password' | 'passkey' | 'appearance'
@@ -38,6 +39,9 @@ const stats = computed(() => [
   { label: '笔记总数', value: String(auth.stats.notes), detail: '云端记录的笔记', icon: 'note' },
   { label: '置顶笔记', value: String(auth.stats.pinned), detail: '已标记为置顶', icon: 'pin' },
 ])
+
+const statusLabel = computed(() => accountStatusLabel(auth.user?.status))
+const isUnverified = computed(() => auth.user?.status === 'unverified')
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
@@ -181,6 +185,11 @@ openProfile()
         <div v-if="error" class="alert" role="alert">{{ error }}</div>
         <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
+        <div v-if="isUnverified" class="status-note" role="status">
+          <strong>账户未验证</strong>
+          <span>当前账户尚未通过管理员验证；社区功能不受影响，验证后会显示为“启用”。</span>
+        </div>
+
         <!-- 简介 -->
         <template v-if="section === 'profile'">
           <section class="panel">
@@ -230,6 +239,10 @@ openProfile()
           <section class="panel">
             <h2>密码</h2>
             <p class="panel__desc">当前账户的密码登录状态</p>
+            <div class="info-row">
+              <span>账户状态</span>
+              <span class="status-badge" :class="`status-badge--${auth.user?.status}`">{{ statusLabel }}</span>
+            </div>
             <div class="info-row">
               <span>登录方式</span>
               <strong>{{ auth.user?.has_password ? '邮箱 + 密码' : '通行密钥' }}</strong>
@@ -444,7 +457,28 @@ openProfile()
 }
 .info-row span { color: var(--text-muted); }
 .info-row strong { color: var(--text); }
+.info-row .status-badge { color: var(--text); }
+.info-row .status-badge--active { color: #10b981; }
+.info-row .status-badge--unverified { color: #f59e0b; }
+.info-row .status-badge--disabled { color: #ef4444; }
 .hint { margin-top: 14px; font-size: 12px; }
+
+.status-note {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid rgba(245, 158, 11, .35);
+  border-radius: 10px;
+  background: rgba(245, 158, 11, .08);
+  font-size: 13px;
+}
+.status-note strong { color: #f59e0b; }
+.status-badge {
+  padding: 2px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 600;
+}
+.status-badge--active { background: rgba(16, 185, 129, .12); }
+.status-badge--unverified { background: rgba(245, 158, 11, .14); }
+.status-badge--disabled { background: rgba(239, 68, 68, .12); }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .stat {

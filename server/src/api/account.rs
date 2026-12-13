@@ -45,6 +45,9 @@ pub struct RegisterRequest {
 
 /// 注册账户。注册本身不建立会话、不下发 Cookie：用户随后走登录流程，
 /// `last_login_at` 也因此在首次真正登录时才会被写入。
+///
+/// 新账户默认状态为「未验证」，但登录与社区功能不受影响；状态仅供展示，
+/// 由管理员在数据库中按需改为「启用」或「禁用」。
 pub async fn register(
     State(state): State<AppState>,
     Json(req): Json<RegisterRequest>,
@@ -99,6 +102,14 @@ pub async fn login(
 
     if !auth::verify_password(hash, &req.password) {
         return Err(ApiError::unauthorized("邮箱或密码不正确"));
+    }
+
+    // 密码正确后才提示禁用状态，避免把账户状态泄露给未通过身份验证的人。
+    if let Err(err) = auth::ensure_account_enabled(user.account_status()) {
+        if let Err(revoke_err) = state.sessions.revoke_user(&user.id).await {
+            tracing::error!(%revoke_err.message, user = %user.id, "禁用账户登录时会话吊销失败");
+        }
+        return Err(err);
     }
 
     repo::touch_login(&state.db, &user.id).await?;

@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::db::Db;
 use crate::error::ApiResult;
-use crate::models::{NoteRow, PasskeyRow, UserRow};
+use crate::models::{AccountStatus, NoteRow, PasskeyRow, UserRow};
 
 const USERS: &str = "app_users";
 const PASSKEYS: &str = "user_passkeys";
@@ -21,7 +21,7 @@ fn sql(s: String) -> sqlx::AssertSqlSafe<String> {
 }
 
 const USER_COLUMNS: &str = r#"
-    id::text AS id, email, display_name, password_hash,
+    id::text AS id, email, display_name, password_hash, status,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
     to_char(last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at
 "#;
@@ -70,15 +70,26 @@ pub async fn create_user(
     password_hash: Option<&str>,
 ) -> ApiResult<UserRow> {
     Ok(sqlx::query_as::<_, UserRow>(sql(format!(
-        "INSERT INTO {USERS} (id, email, display_name, password_hash) \
-         VALUES ($1::uuid, $2, $3, $4) RETURNING {USER_COLUMNS}"
+        "INSERT INTO {USERS} (id, email, display_name, password_hash, status) \
+         VALUES ($1::uuid, $2, $3, $4, $5) RETURNING {USER_COLUMNS}"
     )))
     .bind(Uuid::new_v4().to_string())
     .bind(email)
     .bind(display_name)
     .bind(password_hash)
+    .bind(AccountStatus::Unverified.as_str())
     .fetch_one(db.pool())
     .await?)
+}
+
+/// 只查状态列，供每个已认证请求做禁用检查，避免把密码哈希等敏感列读出。
+pub async fn user_account_status(db: &Db, id: &str) -> ApiResult<Option<AccountStatus>> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM app_users WHERE id = $1::uuid")
+            .bind(id)
+            .fetch_optional(db.pool())
+            .await?;
+    Ok(status.as_deref().map(AccountStatus::from_db))
 }
 
 pub async fn touch_login(db: &Db, id: &str) -> ApiResult<()> {
@@ -296,6 +307,7 @@ pub struct UserListRow {
     pub id: String,
     pub email: String,
     pub display_name: String,
+    pub status: String,
     pub created_at: Option<String>,
     pub last_login_at: Option<String>,
     pub has_password: bool,
@@ -309,6 +321,7 @@ pub async fn list_users(db: &Db) -> ApiResult<Vec<Value>> {
             u.id::text AS id,
             u.email,
             u.display_name,
+            u.status,
             to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
             to_char(u.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at,
             (u.password_hash IS NOT NULL) AS has_password,
@@ -327,6 +340,7 @@ pub async fn list_users(db: &Db) -> ApiResult<Vec<Value>> {
                 "id": row.id,
                 "email": row.email,
                 "display_name": row.display_name,
+                "status": AccountStatus::from_db(&row.status),
                 "created_at": row.created_at,
                 "last_login_at": row.last_login_at,
                 "has_password": row.has_password,
@@ -422,6 +436,22 @@ mod tests {
 
         let email = format!("repo-test-{}@example.com", Uuid::new_v4());
         let user = create_user(&db, &email, "repo-test", None).await.unwrap();
+
+        // 新注册账户默认未验证；历史账户由迁移置为 active。
+        assert_eq!(user.status, AccountStatus::Unverified.as_str());
+        assert_eq!(
+            user_account_status(&db, &user.id).await.unwrap(),
+            Some(AccountStatus::Unverified)
+        );
+        sqlx::query("UPDATE app_users SET status = 'active' WHERE id = $1::uuid")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            user_account_status(&db, &user.id).await.unwrap(),
+            Some(AccountStatus::Active)
+        );
 
         // 含 0x00 / 0xff 的字节序列，用来证明 BYTEA 往返无损。
         let cose = vec![0xa1u8, 0x01, 0x02, 0x03, 0xff, 0x00];

@@ -5,6 +5,7 @@ import UButton from '@/components/u-button.vue'
 import ULink from '@/components/u-link.vue'
 import { ApiError, api, type PublicUser } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import { accountStatusLabel } from '@/utils/account-status'
 
 const auth = useAuthStore()
 type ViewKey = 'overview' | 'users'
@@ -29,11 +30,14 @@ const navGroups = [
 
 const VIEW_META: Record<ViewKey, { title: string; subtitle: string }> = {
   overview: { title: '概览', subtitle: '账户体系的关键指标与近期动态。' },
-  users: { title: '用户列表', subtitle: '查看已注册的账户。' },
+  users: { title: '用户列表', subtitle: '查看已注册的账户及其状态。' },
 }
 
 const viewMeta = computed(() => VIEW_META[activeView.value])
 const userCount = computed(() => users.value.length)
+const unverifiedCount = computed(
+  () => users.value.filter((u) => u.status === 'unverified').length,
+)
 const recentUsers = computed(() => users.value.slice(0, 6))
 
 const overviewCards = computed(() => [
@@ -184,7 +188,10 @@ onMounted(() => {
         <template v-else>
           <Card title="用户列表" icon="👥" class="user-card">
             <div class="toolbar">
-              <p>共 {{ userCount }} 位用户</p>
+              <p>
+                共 {{ userCount }} 位用户
+                <span v-if="unverifiedCount"> · {{ unverifiedCount }} 位未验证</span>
+              </p>
               <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
             </div>
             <div class="table-scroll">
@@ -193,6 +200,7 @@ onMounted(() => {
                   <tr>
                     <th>用户</th>
                     <th>邮箱</th>
+                    <th>状态</th>
                     <th>注册时间</th>
                     <th>最近登录</th>
                   </tr>
@@ -201,6 +209,11 @@ onMounted(() => {
                   <tr v-for="row in users" :key="row.id">
                     <td class="cell-name"><ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink></td>
                     <td class="cell-email" :title="row.email">{{ row.email }}</td>
+                    <td>
+                      <span class="status-badge" :class="`status-badge--${row.status}`">
+                        {{ accountStatusLabel(row.status) }}
+                      </span>
+                    </td>
                     <td class="cell-date">{{ formatDate(row.created_at) }}</td>
                     <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
                   </tr>
@@ -351,6 +364,18 @@ th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
 .cell-email { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-date { white-space: nowrap; }
 .intro { font-size: 13px; }
+
+.status-badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status-badge--active { background: rgba(16, 185, 129, .12); color: #10b981; }
+.status-badge--unverified { background: rgba(245, 158, 11, .14); color: #f59e0b; }
+.status-badge--disabled { background: rgba(239, 68, 68, .12); color: #ef4444; }
 
 @media (max-width: 900px) {
   .overview-grid { grid-template-columns: 1fr; }

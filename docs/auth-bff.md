@@ -51,6 +51,32 @@ GitHub 网页端、多数服务端渲染站点走的就是后一条路：Cookie 
 
 用户、通行密钥与笔记保存在 PostgreSQL 中，后端用 `sqlx` 直连（连接串来自服务端 `.env` 的 `DATABASE_URL`）。启动时自动执行 `server/migrations/` 下的迁移，表结构或数据库不可用会拒绝启动。旧的 WorkBuddy 云 PostgREST 接口已完全移除。
 
+## 账户状态
+
+`app_users.status` 有三个值：
+
+| 状态 | 含义 | 登录与功能 |
+| --- | --- | --- |
+| `active` | 已启用 | 正常使用 |
+| `unverified` | 未验证 | 正常使用，界面显示“未验证”提示 |
+| `disabled` | 已禁用 | 登录被拒绝；已有会话在下一次请求时全部吊销 |
+
+- 新注册账户默认 `unverified`；迁移前的历史账户统一置为 `active`。
+- 状态目前是只读展示，不提供修改接口或界面按钮。管理员直接在数据库中变更：
+
+```sql
+-- 启用 / 验证账户
+UPDATE app_users SET status = 'active' WHERE email = 'user@example.com';
+
+-- 禁用账户
+UPDATE app_users SET status = 'disabled' WHERE email = 'user@example.com';
+
+-- 重新标记为未验证
+UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
+```
+
+`AuthUser` 提取器每次请求只查 `status` 列；发现 `disabled` 后调用 `revoke_user` 吊销该用户全部会话并返回 403，因此禁用会在下一次请求生效，不依赖用户主动登出。
+
 ## 代码位置
 
 | 文件 | 职责 |

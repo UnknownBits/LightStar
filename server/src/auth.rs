@@ -11,6 +11,8 @@ use axum::http::request::Parts;
 use axum::http::HeaderMap;
 
 use crate::error::{ApiError, ApiResult};
+use crate::models::AccountStatus;
+use crate::repo;
 use crate::session::SESSION_MAX_SECS;
 use crate::state::AppState;
 
@@ -42,11 +44,40 @@ impl FromRequestParts<AppState> for AuthUser {
             .await?
             .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
 
+        // 状态以数据库为准：管理员在库里禁用账户后，下一次请求立刻失效。
+        // 这里只查状态列，避免每个请求都读取密码哈希等敏感字段。
+        let Some(status) = repo::user_account_status(&state.db, &session.user_id).await? else {
+            if let Err(err) = state.sessions.revoke(&sid).await {
+                tracing::error!(%err.message, "账户不存在时会话吊销失败");
+            }
+            return Err(ApiError::unauthorized("账户不存在"));
+        };
+
+        if status.is_disabled() {
+            // 禁用是全局动作：任意一个会话发现后，吊销该用户全部会话。
+            if let Err(err) = state.sessions.revoke_user(&session.user_id).await {
+                tracing::error!(%err.message, user = %session.user_id, "禁用账户时会话吊销失败");
+            }
+            return Err(disabled_account_error());
+        }
+
         Ok(AuthUser {
             id: session.user_id,
             session_id: session.handle,
         })
     }
+}
+
+/// 禁用账户的统一错误。未验证账户仍可正常使用，只是展示状态。
+pub fn disabled_account_error() -> ApiError {
+    ApiError::forbidden("账户已被禁用，请联系管理员")
+}
+
+pub fn ensure_account_enabled(status: AccountStatus) -> ApiResult<()> {
+    if status.is_disabled() {
+        return Err(disabled_account_error());
+    }
+    Ok(())
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {
@@ -136,5 +167,92 @@ mod tests {
         assert!(raw.contains("Secure"));
         // Cookie 保留到 30 天绝对上限；7 天空闲由服务端会话判定。
         assert!(raw.contains("Max-Age=2592000"));
+    }
+
+    #[test]
+    fn disabled_account_is_rejected_but_unverified_is_allowed() {
+        assert!(ensure_account_enabled(AccountStatus::Disabled).is_err());
+        assert!(ensure_account_enabled(AccountStatus::Active).is_ok());
+        assert!(ensure_account_enabled(AccountStatus::Unverified).is_ok());
+    }
+
+    /// 需要真实 PostgreSQL：
+    /// `LIGHTSTAR_TEST_DATABASE_URL=postgres://... cargo test auth:: -- --nocapture`
+    #[tokio::test]
+    async fn disabled_account_blocks_requests_and_revokes_all_sessions() {
+        let Ok(url) = std::env::var("LIGHTSTAR_TEST_DATABASE_URL") else {
+            eprintln!("跳过 PostgreSQL 测试：未设置 LIGHTSTAR_TEST_DATABASE_URL");
+            return;
+        };
+        let db = crate::db::Db::connect(&url)
+            .await
+            .expect("连接测试数据库失败");
+        db.migrate().await.expect("执行迁移失败");
+
+        let email = format!("auth-test-{}@example.com", uuid::Uuid::new_v4());
+        let user = repo::create_user(&db, &email, "auth-test", None)
+            .await
+            .unwrap();
+        assert_eq!(user.account_status(), AccountStatus::Unverified);
+
+        let sessions = std::sync::Arc::new(crate::session::SessionStore::new());
+        let state = AppState {
+            db: db.clone(),
+            flows: std::sync::Arc::new(crate::flow::FlowStore::new()),
+            sessions: sessions.clone(),
+            cookie_secure: false,
+            rp_id: "localhost".to_string(),
+            rp_name: "LightStar 测试".to_string(),
+            allowed_origins: vec!["http://localhost:5173".to_string()],
+        };
+
+        let sid = crate::session::new_session_id();
+        let second_sid = crate::session::new_session_id();
+        sessions.create(&sid, &user.id, "测试设备 A").await.unwrap();
+        sessions
+            .create(&second_sid, &user.id, "测试设备 B")
+            .await
+            .unwrap();
+
+        // 未验证账户可以正常通过认证。
+        let mut parts = axum::http::Request::builder()
+            .header(
+                axum::http::header::COOKIE,
+                format!("{SESSION_COOKIE}={sid}"),
+            )
+            .body(())
+            .unwrap()
+            .into_parts()
+            .0;
+        let current = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .expect("未验证账户应可登录");
+        assert_eq!(current.id, user.id);
+
+        sqlx::query("UPDATE app_users SET status = 'disabled' WHERE id = $1::uuid")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let mut parts = axum::http::Request::builder()
+            .header(
+                axum::http::header::COOKIE,
+                format!("{SESSION_COOKIE}={sid}"),
+            )
+            .body(())
+            .unwrap()
+            .into_parts()
+            .0;
+        let err = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .expect_err("禁用账户必须被拒绝");
+        assert_eq!(err.status, axum::http::StatusCode::FORBIDDEN);
+
+        // 任意一个会话发现禁用后，该用户全部会话都应被吊销。
+        assert!(sessions.touch(&sid).await.unwrap().is_none());
+        assert!(sessions.touch(&second_sid).await.unwrap().is_none());
+
+        repo::delete_user(&db, &user.id).await.unwrap();
     }
 }

@@ -1,5 +1,37 @@
 use serde::{Deserialize, Serialize};
 
+/// 账户状态。数据库里存小写文本，Rust 侧集中转换，避免各处比较裸字符串。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccountStatus {
+    Active,
+    Disabled,
+    Unverified,
+}
+
+impl AccountStatus {
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "active" => Self::Active,
+            "unverified" => Self::Unverified,
+            // 未知值按禁用处理：宁可拒绝，也不要把脏数据当成可用账户。
+            _ => Self::Disabled,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Disabled => "disabled",
+            Self::Unverified => "unverified",
+        }
+    }
+
+    pub fn is_disabled(self) -> bool {
+        matches!(self, Self::Disabled)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct UserRow {
     pub id: String,
@@ -7,10 +39,18 @@ pub struct UserRow {
     pub display_name: String,
     #[serde(default)]
     pub password_hash: Option<String>,
+    /// 数据库文本值；对外用 `account_status()` 转成枚举。
+    pub status: String,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_login_at: Option<String>,
+}
+
+impl UserRow {
+    pub fn account_status(&self) -> AccountStatus {
+        AccountStatus::from_db(&self.status)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -59,6 +99,7 @@ pub struct PublicUser {
     pub id: String,
     pub email: String,
     pub display_name: String,
+    pub status: AccountStatus,
     pub created_at: Option<String>,
     pub has_password: bool,
     pub passkey_count: usize,
@@ -70,6 +111,7 @@ impl PublicUser {
             id: row.id.clone(),
             email: row.email.clone(),
             display_name: row.display_name.clone(),
+            status: row.account_status(),
             created_at: row.created_at.clone(),
             has_password: row.password_hash.is_some(),
             passkey_count,
@@ -101,5 +143,24 @@ impl From<&PasskeyRow> for PasskeyView {
             last_used_at: row.last_used_at.clone(),
             sign_count: row.sign_count,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_status_parsing_fails_closed() {
+        assert_eq!(AccountStatus::from_db("active"), AccountStatus::Active);
+        assert_eq!(
+            AccountStatus::from_db("unverified"),
+            AccountStatus::Unverified
+        );
+        assert_eq!(AccountStatus::from_db("disabled"), AccountStatus::Disabled);
+        // 数据库约束应挡住脏值；万一绕过，也按禁用处理。
+        assert_eq!(AccountStatus::from_db("unknown"), AccountStatus::Disabled);
+        assert!(AccountStatus::Disabled.is_disabled());
+        assert!(!AccountStatus::Unverified.is_disabled());
     }
 }
