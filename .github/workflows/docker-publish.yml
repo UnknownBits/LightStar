@@ -210,12 +210,30 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         env:
           META_JSON: ${{ steps.meta.outputs.json }}
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
         run: |
-          digests=$(printf '%s@sha256:%s ' "${{ steps.image.outputs.ref }}" *)
-          echo "参与合并的 digest：$digests"
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$META_JSON") \
-            $digests
+          set -euo pipefail
+          shopt -s nullglob
+
+          files=(*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "没有找到任何架构的 digest 文件" >&2
+            exit 1
+          fi
+
+          refs=()
+          for digest in "${files[@]}"; do
+            refs+=("${IMAGE_REF}@sha256:${digest}")
+          done
+
+          tags=()
+          while IFS= read -r tag; do
+            tags+=(-t "$tag")
+          done < <(jq -r '.tags[]' <<< "$META_JSON")
+
+          echo "参与合并的镜像：${refs[*]}"
+          echo "目标标签：${tags[*]}"
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
 
       - name: 输出结果
         env:
