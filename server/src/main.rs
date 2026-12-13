@@ -32,6 +32,7 @@ use crate::session::SessionStore;
 use crate::state::AppState;
 
 struct Config {
+    host: String,
     port: u16,
     database_url: String,
     rp_id: String,
@@ -60,6 +61,8 @@ impl Config {
             .collect();
 
         Ok(Self {
+            // 默认只绑本机；局域网访问时设 HOST=0.0.0.0。
+            host: std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
             port: std::env::var("PORT")
                 .ok()
                 .and_then(|p| p.parse().ok())
@@ -260,7 +263,11 @@ async fn main() -> anyhow::Result<()> {
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], cfg.port));
+    let host = cfg
+        .host
+        .parse::<std::net::IpAddr>()
+        .map_err(|e| anyhow::anyhow!("HOST 不是合法 IP 地址（{}）：{e}", cfg.host))?;
+    let addr = SocketAddr::from((host, cfg.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
     tracing::info!("服务已启动 http://{addr}");

@@ -20,6 +20,10 @@ export default defineConfig({
     },
   },
   server: {
+    // 监听 0.0.0.0，允许局域网设备通过 IP 访问 dev server。
+    host: true,
+    // Vite 7 默认拦截非 localhost 的 Host，放行局域网 IP 与本机名。
+    allowedHosts: ['localhost', '192.168.31.6'],
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8080',
