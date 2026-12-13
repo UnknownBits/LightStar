@@ -52,8 +52,14 @@ async function onSubmit() {
       password: password.value,
       display_name: displayName.value.trim() || undefined,
     })
-    // 注册不自动登录：跳到登录页并预填刚注册的邮箱。
-    router.replace({ name: 'login', query: { email: result.email } })
+    // 注册不自动登录：跳到登录页并预填邮箱，提示用户查收验证邮件。
+    router.replace({
+      name: 'login',
+      query: {
+        email: result.email,
+        ...(result.verification_sent ? { verify: 'sent' } : {}),
+      },
+    })
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '注册失败，请重试'
   } finally {

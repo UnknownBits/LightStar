@@ -4,11 +4,28 @@ use axum::http::header::USER_AGENT;
 use axum::http::HeaderMap;
 
 use crate::auth;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::models::{PublicUser, SessionResponse, UserRow};
 use crate::repo;
 use crate::session;
 use crate::state::AppState;
+
+/// 邮箱规范化，供注册/资料修改/管理端共用。
+pub fn normalize_email_shared(raw: &str) -> ApiResult<String> {
+    let email = raw.trim().to_lowercase();
+    let valid = email.len() >= 5
+        && email.len() <= 254
+        && email.contains('@')
+        && email
+            .split('@')
+            .nth(1)
+            .map(|d| d.contains('.'))
+            .unwrap_or(false);
+    if !valid {
+        return Err(ApiError::bad_request("请输入有效的邮箱地址"));
+    }
+    Ok(email)
+}
 
 pub(super) async fn build_session(state: &AppState, user: UserRow) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;

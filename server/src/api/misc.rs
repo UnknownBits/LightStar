@@ -4,13 +4,14 @@ use axum::extract::{Path, State};
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::auth::AuthUser;
+use crate::auth::{self, AuthUser};
 use crate::error::ApiResult;
 use crate::repo;
 use crate::state::AppState;
 
-/// 列出所有用户（只读，任何已登录用户可访问）。
-pub async fn list_users(State(state): State<AppState>, _user: AuthUser) -> ApiResult<Json<Value>> {
+/// 列出所有用户（含邮箱，管理员专用）。
+pub async fn list_users(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Value>> {
+    auth::ensure_admin(&user)?;
     let users = repo::list_users(&state.db).await?;
     Ok(Json(json!({ "users": users })))
 }

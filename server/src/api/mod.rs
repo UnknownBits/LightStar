@@ -5,6 +5,7 @@
 
 mod account;
 mod common;
+mod email;
 mod misc;
 mod notes;
 mod passkeys;
@@ -12,6 +13,7 @@ mod passkeys;
 pub use account::{
     delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
 };
+pub use email::{get_mail_settings, send_code, send_test_mail, update_mail_settings, verify_code};
 pub use misc::{health, list_users, user_profile};
 pub use notes::{create_note, delete_note, list_notes, stats, update_note};
 pub use passkeys::{

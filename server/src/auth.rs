@@ -25,6 +25,8 @@ pub struct AuthUser {
     pub id: String,
     /// 当前会话的公开句柄（不是 Cookie 中的会话 ID），用于在设备列表中标记「当前设备」。
     pub session_id: String,
+    /// 是否为管理员。与会话一起在每个请求中解析，避免管理接口各自查库。
+    pub is_admin: bool,
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -61,9 +63,12 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(disabled_account_error());
         }
 
+        let is_admin = repo::user_is_admin(&state.db, &session.user_id).await?;
+
         Ok(AuthUser {
             id: session.user_id,
             session_id: session.handle,
+            is_admin,
         })
     }
 }
@@ -78,6 +83,15 @@ pub fn ensure_account_enabled(status: AccountStatus) -> ApiResult<()> {
         return Err(disabled_account_error());
     }
     Ok(())
+}
+
+/// 管理接口统一权限校验。
+pub fn ensure_admin(user: &AuthUser) -> ApiResult<()> {
+    if user.is_admin {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden("需要管理员权限"))
+    }
 }
 
 pub fn hash_password(password: &str) -> ApiResult<String> {
@@ -201,6 +215,8 @@ mod tests {
             flows: std::sync::Arc::new(crate::flow::FlowStore::new()),
             sessions: sessions.clone(),
             cookie_secure: false,
+            mailer: Some(std::sync::Arc::new(crate::mailer::Mailer::new())),
+            mail_settings_key: None,
             rp_id: "localhost".to_string(),
             rp_name: "LightStar 测试".to_string(),
             allowed_origins: vec!["http://localhost:5173".to_string()],

@@ -6,27 +6,16 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::common::{build_session, start_session};
+use super::common::{build_session, normalize_email_shared, start_session};
 use crate::auth::{self, clear_session_headers, AuthUser};
 use crate::error::{ApiError, ApiResult};
 use crate::models::{PasskeyView, PublicUser, SessionResponse};
 use crate::repo;
 use crate::state::AppState;
+use rand::Rng;
 
 fn normalize_email(raw: &str) -> ApiResult<String> {
-    let email = raw.trim().to_lowercase();
-    let valid = email.len() >= 5
-        && email.len() <= 254
-        && email.contains('@')
-        && email
-            .split('@')
-            .nth(1)
-            .map(|d| d.contains('.'))
-            .unwrap_or(false);
-    if !valid {
-        return Err(ApiError::bad_request("请输入有效的邮箱地址"));
-    }
-    Ok(email)
+    normalize_email_shared(raw)
 }
 
 fn validate_password(password: &str) -> ApiResult<()> {
@@ -76,7 +65,25 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    Ok(Json(json!({ "ok": true, "email": user.email })))
+    // 注册即发验证邮件。邮件通道不可用时只记日志、不阻塞注册：
+    // 账户本身已创建成功，用户可在登录后手动重新发送。
+    let mut verification_sent = false;
+    if let Some(mailer) = state.mailer.as_ref() {
+        let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000u32));
+        match crate::api::email::issue_code(&state, mailer, &user, &code).await {
+            Ok(_) => verification_sent = true,
+            Err(err) => {
+                tracing::warn!(%err.message, user = %user.id, "注册后发送验证邮件失败");
+                let _ = mailer.dev_log_code(&user.email, &code, "注册");
+            }
+        }
+    }
+
+    Ok(Json(json!({
+        "ok": true,
+        "email": user.email,
+        "verification_sent": verification_sent,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -264,6 +271,12 @@ pub async fn update_me(
     .await?
     {
         return Err(ApiError::unauthorized("账户不存在"));
+    }
+
+    // 换邮箱后需要重新验证。禁用账户保持禁用；active/unverified 都回到 unverified。
+    if email_changed {
+        repo::mark_email_unverified(&state.db, &user.id).await?;
+        repo::invalidate_email_codes(&state.db, &user.id).await?;
     }
 
     // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。

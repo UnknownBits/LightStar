@@ -92,11 +92,11 @@ export const useAuthStore = defineStore('auth', () => {
     email: string
     password: string
     display_name?: string
-  }): Promise<{ email: string }> {
+  }): Promise<{ email: string; verification_sent: boolean }> {
     busy.value = true
     try {
       const result = await api.register(payload)
-      return { email: result.email }
+      return { email: result.email, verification_sent: result.verification_sent }
     } finally {
       busy.value = false
     }

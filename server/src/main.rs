@@ -3,6 +3,7 @@ mod auth;
 mod db;
 mod error;
 mod flow;
+mod mailer;
 mod models;
 mod passkey;
 mod redis_conn;
@@ -42,6 +43,8 @@ struct Config {
     cookie_secure: bool,
     dist_dir: PathBuf,
     redis_url: Option<String>,
+    mail_settings_key: Option<String>,
+    admin_email: Option<String>,
 }
 
 impl Config {
@@ -82,6 +85,11 @@ impl Config {
                 .ok()
                 .map(|url| url.trim().to_string())
                 .filter(|url| !url.is_empty()),
+            mail_settings_key: std::env::var("MAIL_SETTINGS_KEY").ok(),
+            admin_email: std::env::var("ADMIN_EMAIL")
+                .ok()
+                .map(|v| v.trim().to_lowercase())
+                .filter(|v| !v.is_empty()),
         })
     }
 }
@@ -148,6 +156,21 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|err| anyhow::anyhow!("执行数据库迁移失败：{err}"))?;
     tracing::info!("PostgreSQL 已连接，表结构已就绪");
 
+    // ADMIN_EMAIL 指定的账户启动时提升为管理员（用于访问邮件配置等管理接口）。
+    if let Some(email) = cfg.admin_email.as_deref() {
+        match repo::promote_admin_by_email(&db, email).await {
+            Ok(true) => tracing::info!("已按 ADMIN_EMAIL 提升管理员账户"),
+            Ok(false) => tracing::warn!("ADMIN_EMAIL 对应的用户不存在，未提升任何管理员"),
+            Err(err) => tracing::error!(%err.message, "提升管理员失败"),
+        }
+    }
+
+    let mail_settings_key = mailer::parse_mail_settings_key(cfg.mail_settings_key.clone())
+        .map_err(|err| anyhow::anyhow!("MAIL_SETTINGS_KEY 配置错误：{err}"))?;
+    if mail_settings_key.is_none() {
+        tracing::warn!("MAIL_SETTINGS_KEY 未配置：无法在控制台保存或读取邮件密钥");
+    }
+
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
     for origin in &cfg.extra_origins {
         allowed_origins.push(origin.as_str().trim_end_matches('/').to_string());
@@ -198,6 +221,8 @@ async fn main() -> anyhow::Result<()> {
         flows: Arc::new(flows),
         sessions: Arc::new(sessions),
         cookie_secure: cfg.cookie_secure,
+        mailer: Some(std::sync::Arc::new(mailer::Mailer::new())),
+        mail_settings_key,
         rp_id: cfg.rp_id.clone(),
         rp_name: cfg.rp_name.clone(),
         allowed_origins,
@@ -221,6 +246,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(api::health))
         .route("/auth/register", post(api::register))
         .route("/auth/login", post(api::login))
+        .route("/auth/email/send", post(api::send_code))
+        .route("/auth/email/verify", post(api::verify_code))
         .route("/auth/logout", post(api::logout))
         .route(
             "/auth/me",
@@ -248,6 +275,11 @@ async fn main() -> anyhow::Result<()> {
         .route("/stats", get(api::stats))
         .route("/users", get(api::list_users))
         .route("/users/{uid}", get(api::user_profile))
+        .route(
+            "/admin/mail",
+            get(api::get_mail_settings).patch(api::update_mail_settings),
+        )
+        .route("/admin/mail/test", post(api::send_test_mail))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             csrf_guard,

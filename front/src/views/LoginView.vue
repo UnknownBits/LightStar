@@ -15,6 +15,7 @@ const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const error = ref('')
+const notice = ref('')
 const thirdParty = ref('')
 const submitting = ref(false)
 
@@ -52,6 +53,9 @@ onMounted(() => {
   // 注册后跳转过来时预填邮箱，省去重新输入。
   const prefill = route.query.email
   if (typeof prefill === 'string' && prefill) email.value = prefill
+  if (route.query.verify === 'sent') {
+    notice.value = '验证邮件已发送。请登录后在「账户」页面输入 6 位验证码完成验证。'
+  }
   if (!auth.webAuthnAvailable) return
   void auth.startPasskeyAutofill().then((ok) => {
     if (ok) goNext()
@@ -66,6 +70,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
     <Card title="登录 LightStar" icon="🔑">
       <form class="auth__form" @submit.prevent="onPasswordLogin">
         <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <div v-if="notice && !error" class="notice" role="status">{{ notice }}</div>
 
         <div class="field">
           <label for="email">邮箱</label>

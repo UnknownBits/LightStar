@@ -42,9 +42,13 @@ pub struct UserRow {
     /// 数据库文本值；对外用 `account_status()` 转成枚举。
     pub status: String,
     #[serde(default)]
+    pub email_verified_at: Option<String>,
+    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_login_at: Option<String>,
+    #[serde(default)]
+    pub is_admin: bool,
 }
 
 impl UserRow {
@@ -100,6 +104,8 @@ pub struct PublicUser {
     pub email: String,
     pub display_name: String,
     pub status: AccountStatus,
+    #[serde(default)]
+    pub email_verified_at: Option<String>,
     pub created_at: Option<String>,
     pub has_password: bool,
     pub passkey_count: usize,
@@ -112,11 +118,29 @@ impl PublicUser {
             email: row.email.clone(),
             display_name: row.display_name.clone(),
             status: row.account_status(),
+            email_verified_at: row.email_verified_at.clone(),
             created_at: row.created_at.clone(),
             has_password: row.password_hash.is_some(),
             passkey_count,
         }
     }
+}
+
+/// 邮件通道配置（含密文列），仅服务端可见；对外用 `MailSettingsView` 脱敏。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MailSettingsRow {
+    pub provider: String,
+    pub enabled: bool,
+    pub from_name: String,
+    pub from_email: String,
+    pub smtp_host: Option<String>,
+    pub smtp_port: Option<i32>,
+    pub smtp_tls: String,
+    pub smtp_username: Option<String>,
+    pub smtp_password_enc: Option<String>,
+    pub api_url: Option<String>,
+    pub api_key_enc: Option<String>,
+    pub api_body_template: Option<String>,
 }
 
 /// 登录/注册成功后的响应。凭证只存在于 HttpOnly Cookie 中，不在此返回。

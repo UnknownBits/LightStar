@@ -124,7 +124,11 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   health: () => request<{ status: string; service: string }>('/health'),
   register: (payload: { email: string; password: string; display_name?: string }) =>
-    post<{ ok: boolean; email: string }>('/auth/register', payload),
+    post<{ ok: boolean; email: string; verification_sent: boolean }>('/auth/register', payload),
+  sendVerificationCode: () =>
+    post<{ ok: boolean; delivered: string; retry_after: number }>('/auth/email/send'),
+  verifyEmail: (code: string) =>
+    post<{ ok: boolean; user: PublicUser }>('/auth/email/verify', { code }),
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
@@ -161,4 +165,41 @@ export const api = {
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  mailSettings: () =>
+    request<MailSettingsView>('/admin/mail'),
+  updateMailSettings: (payload: Partial<MailSettingsUpdate>) =>
+    request<MailSettingsView>('/admin/mail', { method: 'PATCH', body: payload }),
+  sendTestMail: (to: string) => post<{ ok: boolean; delivered: string }>('/admin/mail/test', { to }),
+}
+
+export interface MailSettingsView {
+  provider: 'smtp' | 'api'
+  enabled: boolean
+  from_name: string
+  from_email: string
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_tls: 'starttls' | 'implicit' | 'none'
+  smtp_username: string | null
+  smtp_password_set: boolean
+  api_url: string | null
+  api_key_set: boolean
+  api_body_template: string | null
+}
+
+export interface MailSettingsUpdate {
+  provider: 'smtp' | 'api'
+  enabled: boolean
+  from_name: string
+  from_email: string
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_tls: 'starttls' | 'implicit' | 'none'
+  smtp_username: string | null
+  /** 传空字符串表示清除已保存的密钥。 */
+  smtp_password: string | null
+  api_url: string | null
+  api_key: string | null
+  api_body_template: string | null
 }

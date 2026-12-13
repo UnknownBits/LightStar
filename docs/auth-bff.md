@@ -77,6 +77,25 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 
 `AuthUser` 提取器每次请求只查 `status` 列；发现 `disabled` 后调用 `revoke_user` 吊销该用户全部会话并返回 403，因此禁用会在下一次请求生效，不依赖用户主动登出。
 
+## 邮箱验证
+
+新注册账户为 `unverified`，但和 `active` 一样拥有完整功能。注册时自动生成 6 位验证码并尝试发送验证邮件；无论发送是否成功，注册都会成功。用户在「账户」页输入验证码，或点击「发送验证码」重新获取。
+
+- 验证码存 Argon2 哈希，15 分钟有效，最多尝试 5 次；重发间隔 60 秒，每小时最多 5 封。
+- 验证成功只把 `unverified` 改为 `active`，不会重新启用被管理员禁用的账户。
+- 修改邮箱会把账户重置为 `unverified` 并要求重新验证；验证码只存哈希，接口永不返回明文。
+- 邮件通道在「控制台 → 邮件设置」中配置，支持 SMTP 与通用邮件服务商 HTTP API；密钥用 `MAIL_SETTINGS_KEY` 加密后入库，接口只返回是否已设置。
+- 开发环境若邮件通道不可用，验证码会打印到服务端日志（`warn` 级），方便本地联调。
+
+管理员账户由 `ADMIN_EMAIL` 在启动时指定（控制台与邮件配置接口要求管理员权限）。相关接口：
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/auth/email/send` | 给当前登录用户发送验证码 |
+| `POST /api/auth/email/verify` | 提交 6 位验证码 |
+| `GET/PATCH /api/admin/mail` | 读取/更新邮件通道配置 |
+| `POST /api/admin/mail/test` | 发送测试邮件 |
+
 ## 代码位置
 
 | 文件 | 职责 |

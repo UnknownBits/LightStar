@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/u-button.vue'
@@ -42,6 +42,66 @@ const stats = computed(() => [
 
 const statusLabel = computed(() => accountStatusLabel(auth.user?.status))
 const isUnverified = computed(() => auth.user?.status === 'unverified')
+
+const verifyCode = ref('')
+const sendingCode = ref(false)
+const verifying = ref(false)
+const cooldown = ref(0)
+let cooldownTimer: ReturnType<typeof setInterval> | null = null
+
+function startCooldown(seconds: number) {
+  cooldown.value = seconds
+  if (cooldownTimer) clearInterval(cooldownTimer)
+  cooldownTimer = setInterval(() => {
+    cooldown.value = Math.max(0, cooldown.value - 1)
+    if (cooldown.value === 0 && cooldownTimer) {
+      clearInterval(cooldownTimer)
+      cooldownTimer = null
+    }
+  }, 1000)
+}
+onUnmounted(() => {
+  if (cooldownTimer) clearInterval(cooldownTimer)
+})
+
+async function sendCode() {
+  error.value = ''
+  notice.value = ''
+  sendingCode.value = true
+  try {
+    const result = await api.sendVerificationCode()
+    startCooldown(result.retry_after)
+    notice.value = result.delivered === 'dev_logged'
+      ? '验证码已生成（开发环境：请查看服务端日志）。'
+      : '验证码已发送，请查收邮件。'
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '发送失败，请重试'
+  } finally {
+    sendingCode.value = false
+  }
+}
+
+async function submitVerify() {
+  error.value = ''
+  notice.value = ''
+  const code = verifyCode.value.trim()
+  if (!/^\d{6}$/.test(code)) {
+    error.value = '请输入 6 位数字验证码'
+    return
+  }
+  verifying.value = true
+  try {
+    const result = await api.verifyEmail(code)
+    auth.applyUser(result.user)
+    verifyCode.value = ''
+    notice.value = '邮箱验证成功，账户已启用。'
+    await auth.loadMe()
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : '验证失败，请重试'
+  } finally {
+    verifying.value = false
+  }
+}
 
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
@@ -186,8 +246,25 @@ openProfile()
         <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
         <div v-if="isUnverified" class="status-note" role="status">
-          <strong>账户未验证</strong>
-          <span>当前账户尚未通过管理员验证；社区功能不受影响，验证后会显示为“启用”。</span>
+          <strong>邮箱未验证</strong>
+          <span>验证邮箱后账户会显示为“启用”。社区功能不受影响。</span>
+          <div class="verify-box">
+            <input
+              v-model="verifyCode"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="6 位验证码"
+              :disabled="verifying"
+              @keyup.enter="submitVerify"
+            >
+            <UButton size="small" :disabled="verifying || verifyCode.length !== 6" @click="submitVerify">
+              {{ verifying ? '验证中…' : '验证' }}
+            </UButton>
+            <UButton size="small" outline :disabled="sendingCode || cooldown > 0" @click="sendCode">
+              {{ cooldown > 0 ? `${cooldown}s 后重发` : sendingCode ? '发送中…' : '发送验证码' }}
+            </UButton>
+          </div>
         </div>
 
         <!-- 简介 -->
@@ -472,6 +549,12 @@ openProfile()
   font-size: 13px;
 }
 .status-note strong { color: #f59e0b; }
+.verify-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.verify-box input {
+  width: 160px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface-strong);
+  color: var(--text); font: inherit; letter-spacing: 2px; outline: 0;
+}
 .status-badge {
   padding: 2px 9px; border-radius: 999px;
   font-size: 11px; font-weight: 600;
