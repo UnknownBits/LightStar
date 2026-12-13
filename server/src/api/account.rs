@@ -43,11 +43,12 @@ pub struct RegisterRequest {
     pub display_name: Option<String>,
 }
 
+/// 注册账户。注册本身不建立会话、不下发 Cookie：用户随后走登录流程，
+/// `last_login_at` 也因此在首次真正登录时才会被写入。
 pub async fn register(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
-) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
+) -> ApiResult<Json<Value>> {
     let email = normalize_email(&req.email)?;
     validate_password(&req.password)?;
 
@@ -72,9 +73,7 @@ pub async fn register(
         Err(e) => return Err(e),
     };
 
-    let headers = start_session(&state, &user.id, &headers).await?;
-    let session = build_session(&state, user).await?;
-    Ok((headers, Json(session)))
+    Ok(Json(json!({ "ok": true, "email": user.email })))
 }
 
 #[derive(Deserialize)]

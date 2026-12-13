@@ -121,7 +121,7 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   health: () => request<{ status: string; service: string }>('/health'),
   register: (payload: { email: string; password: string; display_name?: string }) =>
-    post<SessionResponse>('/auth/register', payload),
+    post<{ ok: boolean; email: string }>('/auth/register', payload),
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),

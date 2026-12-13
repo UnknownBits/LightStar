@@ -1,0 +1,97 @@
+# 生产部署：应用 + Caddy 反向代理（自动 HTTPS）
+#
+# 用法：
+#   cp .env.example .env    # 填写域名与连接串
+#   docker compose pull && docker compose up -d
+#
+# 数据库与 Redis 均为外部依赖，不在本文件内；REDIS_URL 留空会退回进程内存（不建议生产）。
+
+name: lightstar
+
+services:
+  app:
+    image: ${LIGHTSTAR_IMAGE:-ghcr.io/unknownbits/lightstar:latest}
+    container_name: lightstar-app
+    restart: unless-stopped
+    # 只在内网暴露，不映射到宿主机端口：外部只能经 caddy 访问
+    expose:
+      - "8080"
+    env_file:
+      - .env
+    environment:
+      # 容器内必须监听 0.0.0.0
+      HOST: 0.0.0.0
+      PORT: "8080"
+      DIST_DIR: /app/dist
+    # 镜像自带 HEALTHCHECK（GET /api/health），caddy 等它就绪后再接入流量
+    security_opt:
+      - "no-new-privileges:true"
+    # 应用没有实现优雅退出，给 10 秒让连接自然收尾即可
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - edge
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: lightstar-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?请在 .env 中设置 DOMAIN}
+      # Caddyfile 里 email 指令不能为空参数，因此这里必须给出值
+      ACME_EMAIL: ${ACME_EMAIL:?请在 .env 中设置 ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 证书与 ACME 账户必须持久化，否则每次重建都会重新签发（有速率限制）
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        # 只等容器启动，不等健康：数据库短暂不可用时也不阻止 Caddy 起来
+        # （健康状态仍可在 docker compose ps 中查看）
+        condition: service_started
+    networks:
+      - edge
+
+  # 可选：本机没有独立 Redis 时启用
+  #   docker compose --profile with-redis up -d
+  # 并在 .env 中设置 REDIS_URL=redis://:密码@redis:6379
+  redis:
+    image: redis:7-alpine
+    container_name: lightstar-redis
+    profiles: ["with-redis"]
+    restart: unless-stopped
+    environment:
+      # 用默认空值，避免未启用本配置档时 compose 插值就报错
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    # 只有真正启用该配置档时才会执行到这里；密码为空则直接失败，不留无密码实例
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$REDIS_PASSWORD" ]; then
+          echo "启用 with-redis 时必须在 .env 中设置 REDIS_PASSWORD" >&2
+          exit 1
+        fi
+        exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+      - redis_data:/data
+    networks:
+      - edge
+
+networks:
+  edge:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  redis_data:

@@ -1,0 +1,31 @@
+# Caddy 会自动为 {$DOMAIN} 申请并续期 Let's Encrypt 证书，
+# 并把 80 端口的请求永久重定向到 HTTPS。
+{
+	# 证书到期提醒邮箱；由 compose 保证非空（空值会让 email 指令报错）
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# 应用只需内网可达；Caddy 默认保留原始 Host 头，
+	# 因此应用看到的 Host 仍是真实域名，Origin 校验可正常工作。
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		# 一年内强制 HTTPS（确认全站可用 HTTPS 后再开启 includeSubDomains）
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# 不暴露服务器指纹
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

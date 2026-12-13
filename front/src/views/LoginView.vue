@@ -49,6 +49,9 @@ function chooseThirdParty(name: string) {
 }
 
 onMounted(() => {
+  // 注册后跳转过来时预填邮箱，省去重新输入。
+  const prefill = route.query.email
+  if (typeof prefill === 'string' && prefill) email.value = prefill
   if (!auth.webAuthnAvailable) return
   void auth.startPasskeyAutofill().then((ok) => {
     if (ok) goNext()

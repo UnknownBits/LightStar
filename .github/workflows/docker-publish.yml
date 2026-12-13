@@ -1,0 +1,135 @@
+name: Docker 生产镜像
+
+# 仅在 master 上构建生产镜像；也支持手动触发。
+# 需要 ARM 服务器时，把 platforms 改成多架构并开启 QEMU：
+#   - uses: docker/setup-qemu-action@v3
+#   platforms: linux/amd64,linux/arm64
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      export_tar:
+        description: 同时导出镜像 tar（适合无法访问 GHCR 的服务器离线部署）
+        type: boolean
+        default: false
+
+# 同一分支的重复推送只保留最新一次，避免浪费构建配额
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  # 先跑质量门禁：类型/静态检查或测试不过，就不产出生产镜像
+  check:
+    name: 质量门禁
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: 缓存 Rust 构建
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - name: Clippy（警告即失败）
+        working-directory: server
+        run: cargo clippy --all-targets -- -D warnings
+
+      # 未设置数据库 / Redis 地址时，相关集成用例会自动跳过
+      - name: 单元测试
+        working-directory: server
+        run: cargo test
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: 前端类型检查
+        working-directory: front
+        run: |
+          npm ci
+          npm run type-check
+
+  publish:
+    name: 构建并推送镜像
+    needs: check
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # GHCR 要求镜像名为全小写，而仓库名是 UnknownBits/LightStar，必须转换
+      - name: 规范化镜像名
+        id: image
+        run: |
+          name="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          echo "ref=${REGISTRY}/${name}" >> "$GITHUB_OUTPUT"
+
+      - name: 启用 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 生成标签
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.ref }}
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
+            type=sha,format=short,prefix=sha-
+
+      - name: 构建并推送
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 手动触发时可额外产出 tar，便于 scp 到无 registry 的服务器
+      - name: 导出镜像 tar
+        if: inputs.export_tar
+        run: |
+          short="$(echo "${GITHUB_SHA}" | cut -c1-7)"
+          image="${{ steps.image.outputs.ref }}:sha-${short}"
+          docker pull "$image"
+          docker save "$image" | gzip -9 > lightstar-image.tar.gz
+          echo "IMAGE_REF=${image}" >> "$GITHUB_ENV"
+          ls -lh lightstar-image.tar.gz
+
+      - name: 上传镜像产物
+        if: inputs.export_tar
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightstar-image-${{ github.sha }}
+          path: lightstar-image.tar.gz
+          retention-days: 14
