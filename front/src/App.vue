@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import MenuItem from '@/components/Menu-item.vue'
+import MenuItem from '@/components/MenuItem.vue'
 import Bar from '@/components/Bar.vue'
 import { useAuthStore } from '@/stores/auth'
 

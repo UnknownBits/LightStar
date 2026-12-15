@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Card from '@/components/Card.vue'
-import UButton from '@/components/u-button.vue'
-import ULink from '@/components/u-link.vue'
+import UButton from '@/components/UButton.vue'
+import ULink from '@/components/ULink.vue'
 import { ApiError, api, type UserProfile } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 

@@ -1,5 +1,11 @@
 # LightStar 社区
 
+## 文档
+
+- [架构说明](docs/architecture.md)：目录分层、请求生命周期、数据表
+- [认证与授权](docs/auth-bff.md)：会话、邮箱验证、通行密钥、RBAC
+- [下一步路线](docs/roadmap.md)：上线阻塞、安全加固、功能计划
+
 ## 本地开发
 
 ### 后端（Rust / Axum）
@@ -63,7 +69,7 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 
 - `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
 - `aaguid`、`backup_eligible`、`backup_state` 记录认证器型号与备份状态；`backup_state` 在每次登录时刷新，反映凭证是否已被同步到云端。
-- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered` 与 `passkey_deleted`。
+- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered`、`passkey_deleted`、`passkey_counter_regression` 以及 RBAC 的授权变更事件。
 - 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作。
 
 运行 PostgreSQL 集成测试（会创建临时用户并在结束时删除，需显式指定库地址）：

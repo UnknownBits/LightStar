@@ -1,0 +1,35 @@
+# 下一步路线
+
+按“先能上线、再补安全、最后做体验”的顺序推进。状态以仓库实际代码为准。
+
+## P0：上线阻塞
+
+- [ ] 推送 `develop` 到远端（本地领先的提交：邮箱验证、RBAC、代码结构整理）。
+- [ ] 生产部署：DNS、GHCR 镜像、`deploy/docker-compose.yml`、Caddy TLS。
+- [ ] 生产环境变量：`SUPER_EMAIL`、`MAIL_SETTINGS_KEY`、`COOKIE_SECURE=true`、`RP_ID` / `RP_ORIGIN` 换成真实域名。
+- [ ] Resend 发件域名完成 SPF / DKIM / DMARC 验证，测试邮件真实投递。
+- [ ] 首次启动后确认 super 账户，保存初始密码并立即改密。
+
+## P1：安全与稳定性
+
+- [ ] 注册与删除通行密钥的 TOCTOU：把“检查数量 + 写入/删除”收进事务，或依赖数据库约束。
+- [ ] 登录限流：按 IP 与账户双维度，失败计数放 Redis，带冷却与退避。
+- [ ] 优雅退出：`axum::serve(...).with_graceful_shutdown(...)`，停止接收新请求并等待在途请求。
+- [ ] 账户状态变更审计：`disabled` / `active` / `unverified` 变化写入 `audit_logs`（触发器或应用层统一入口）。
+- [ ] 清理测试残留账户（`verify-test-*`、`status-test-*`、`auth-test-*`、`repo-test-*` 等）。
+- [ ] CI：`cargo fmt --check`、`cargo test`、`cargo clippy -D warnings`、前端 `npm run build`。
+
+## P2：功能与体验
+
+- [ ] 控制台权限管理界面：后端 `/api/permissions` 已就绪，前端目前只有用户列表与邮件设置。
+- [ ] 邮件密钥“清除”操作：当前留空表示不修改，清除需要显式按钮（接口传空字符串）。
+- [ ] 继续拆分大页面：`AccountView.vue`（资料 / 密码 / 通行密钥 / 外观）可拆成独立面板。
+- [ ] `api.ts` 按领域拆分（auth / users / mail / permissions），保留统一 request 封装。
+- [ ] 审计日志查询界面（先只读，按事件与用户筛选）。
+- [ ] 生产监控：健康检查、错误日志、数据库连接池与 Redis 指标。
+
+## 已知限制
+
+- 通行密钥依赖 `RP_ID` / `RP_ORIGIN`，生产必须使用 HTTPS 且与访问域名一致。
+- 未配置 `MAIL_SETTINGS_KEY` 时无法在控制台保存邮件密钥；更换该密钥会导致已存密钥无法解密。
+- 会话默认存进程内存；多实例或重启不掉线必须配置 `REDIS_URL`。

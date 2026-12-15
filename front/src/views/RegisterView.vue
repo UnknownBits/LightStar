@@ -2,8 +2,8 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
-import UButton from '@/components/u-button.vue'
-import ULink from '@/components/u-link.vue'
+import UButton from '@/components/UButton.vue'
+import ULink from '@/components/ULink.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 

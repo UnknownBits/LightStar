@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
-import UButton from '@/components/u-button.vue'
+import UButton from '@/components/UButton.vue'
 
 const router = useRouter()
 

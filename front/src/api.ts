@@ -259,9 +259,10 @@ export interface MailSettingsUpdate {
   smtp_port: number | null
   smtp_tls: 'starttls' | 'implicit' | 'none'
   smtp_username: string | null
-  /** 传空字符串表示清除已保存的密钥。 */
-  smtp_password: string | null
+  /** 省略表示保持不变；传空字符串表示清除已保存的密钥。 */
+  smtp_password?: string | null
   api_url: string | null
-  api_key: string | null
+  /** 省略表示保持不变；传空字符串表示清除已保存的密钥。 */
+  api_key?: string | null
   api_body_template: string | null
 }
