@@ -82,26 +82,35 @@ const features = [
     </section>
 
     <section class="latest-posts">
-      <div class="latest-head">
-        <div>
-          <h2>最新帖子</h2>
-          <p>看看社区最近在讨论什么，游客也能直接阅读。</p>
-        </div>
-        <ULink to="/posts">查看全部帖子 →</ULink>
-      </div>
+      <div class="latest-posts__backdrop" aria-hidden="true" />
+      <Card class="latest-posts__card">
+        <template #head>
+          <div class="latest-head">
+            <div class="latest-head__title">
+              <span class="latest-head__icon" aria-hidden="true">📝</span>
+              <h3>最新帖子</h3>
+            </div>
+            <ULink to="/posts">查看全部帖子 →</ULink>
+          </div>
+        </template>
 
-      <div v-if="latestError" class="latest-error" role="alert">
-        <span>{{ latestError }}</span>
-        <UButton size="small" outline @click="loadLatest">重试</UButton>
-      </div>
-      <div v-else-if="latestLoading" class="latest-loading">正在加载最新帖子…</div>
-      <div v-else-if="latestPosts.length" class="latest-list">
-        <PostCard v-for="post in latestPosts" :key="post.id" :post="post" />
-      </div>
-      <div v-else class="latest-empty">
-        <p>还没有公开帖子，登录后发布第一篇吧。</p>
-        <ULink to="/posts/new">去发帖 →</ULink>
-      </div>
+        <div class="latest-body">
+          <p class="latest-sub">看看社区最近在讨论什么，游客也能直接阅读。</p>
+
+          <div v-if="latestError" class="latest-error" role="alert">
+            <span>{{ latestError }}</span>
+            <UButton size="small" outline @click="loadLatest">重试</UButton>
+          </div>
+          <div v-else-if="latestLoading" class="latest-loading">正在加载最新帖子…</div>
+          <div v-else-if="latestPosts.length" class="latest-list">
+            <PostCard v-for="post in latestPosts" :key="post.id" :post="post" />
+          </div>
+          <div v-else class="latest-empty">
+            <p>还没有公开帖子，登录后发布第一篇吧。</p>
+            <ULink to="/posts/new">去发帖 →</ULink>
+          </div>
+        </div>
+      </Card>
     </section>
 
     <section class="start">
@@ -221,20 +230,72 @@ const features = [
   color: var(--text-muted);
 }
 
+.latest-posts {
+  position: relative;
+  isolation: isolate;
+  padding: 6px 8px 10px 6px;
+}
+
+/* 垫在卡片后方的一层背景，从右侧与底部露出形成层次 */
+.latest-posts__backdrop {
+  position: absolute;
+  inset: 16px 0 2px 18px;
+  z-index: 0;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 85% 12%, var(--accent-20), transparent 48%),
+    linear-gradient(135deg, var(--accent-10), var(--surface-strong) 68%, var(--accent-10));
+  box-shadow: var(--shadow);
+}
+
+.latest-posts__card {
+  position: relative;
+  z-index: 1;
+}
+
+.latest-posts .latest-posts__card:hover {
+  transform: none;
+}
+
 .latest-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  width: 100%;
 }
 
-.latest-head h2 {
-  margin-bottom: 4px;
-  font-size: 22px;
+.latest-head__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.latest-head p {
+.latest-head__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-10);
+  font-size: 20px;
+}
+
+.latest-head h3 {
+  color: var(--text);
+  font-size: 18px;
+}
+
+.latest-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.latest-sub {
+  color: var(--text-muted);
   font-size: 13px;
 }
 
@@ -285,6 +346,21 @@ const features = [
 
   .hero__panel {
     min-height: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .latest-posts {
+    padding: 4px 6px 8px 2px;
+  }
+
+  .latest-posts__backdrop {
+    inset: 12px 0 2px 10px;
+  }
+
+  .latest-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
   }
 }
 </style>
