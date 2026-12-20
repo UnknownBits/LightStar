@@ -13,7 +13,7 @@
 
 ```text
 server/src/
-├── main.rs          启动装配：日志、迁移、Redis、监听
+├── main.rs          启动装配：日志、迁移、Redis、监听、优雅退出
 ├── config.rs        环境变量 → Config
 ├── bootstrap.rs     super 首次引导、reset-password 子命令
 ├── routes.rs        路由表、CORS、CSRF 来源校验、静态文件
@@ -37,6 +37,7 @@ server/src/
 ├── mailer/          SMTP 与邮件服务商 API，密钥加解密
 ├── session/         会话存储（内存 / Redis）
 ├── flow.rs          WebAuthn 挑战存储（内存 / Redis）
+├── login_limit.rs   密码登录失败限流（内存 / Redis，账户 + IP 双维度）
 ├── permissions.rs   权限常量、角色层级、有效权限计算
 ├── models.rs        数据库行类型与对外 DTO
 └── error.rs         统一错误响应
@@ -95,7 +96,7 @@ front/src/
 | `user_notes` | 笔记 |
 | `email_verifications` | 邮箱验证码哈希与限流记录 |
 | `mail_settings` | 邮件通道单例配置（密钥加密） |
-| `audit_logs` | 安全审计事件 |
+| `audit_logs` | 安全审计事件；账户状态变化由 `0005` 触发器写入，覆盖直接 SQL 修改 |
 | `_sqlx_migrations` | 迁移版本 |
 
-会话与 WebAuthn 挑战不在 PostgreSQL：配置 `REDIS_URL` 时存 Redis，否则存进程内存。
+会话、WebAuthn 挑战与登录失败计数不在 PostgreSQL：配置 `REDIS_URL` 时存 Redis，否则存进程内存。审计触发器写入异常只发 WARNING，不阻断状态变更。

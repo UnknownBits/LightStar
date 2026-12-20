@@ -1,4 +1,4 @@
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
@@ -9,6 +9,8 @@ pub struct ApiError {
     pub status: StatusCode,
     pub code: String,
     pub message: String,
+    /// 429 时附带 `Retry-After` 响应头（秒）。
+    pub retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -17,6 +19,7 @@ impl ApiError {
             status,
             code: code.into(),
             message: message.into(),
+            retry_after: None,
         }
     }
 
@@ -55,6 +58,13 @@ impl ApiError {
     pub fn too_many_requests(message: impl Into<String>) -> Self {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", message)
     }
+
+    /// 429 并告诉客户端多久后可以重试。
+    pub fn too_many_requests_after(message: impl Into<String>, retry_after: u64) -> Self {
+        let mut error = Self::too_many_requests(message);
+        error.retry_after = Some(retry_after.max(1));
+        error
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -62,11 +72,18 @@ impl IntoResponse for ApiError {
         if self.status.is_server_error() {
             tracing::error!(code = %self.code, message = %self.message, "请求处理失败");
         }
-        (
+        let retry_after = self.retry_after;
+        let mut response = (
             self.status,
             Json(json!({ "error": { "code": self.code, "message": self.message } })),
         )
-            .into_response()
+            .into_response();
+        if let Some(seconds) = retry_after {
+            if let Ok(value) = seconds.to_string().parse() {
+                response.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+        }
+        response
     }
 }
 

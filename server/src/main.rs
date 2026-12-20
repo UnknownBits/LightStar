@@ -5,6 +5,7 @@ mod config;
 mod db;
 mod error;
 mod flow;
+mod login_limit;
 mod mailer;
 mod models;
 mod passkey;
@@ -17,9 +18,11 @@ mod state;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::db::Db;
 use crate::flow::FlowStore;
+use crate::login_limit::LoginLimiter;
 use crate::session::SessionStore;
 use crate::state::AppState;
 use config::Config;
@@ -112,10 +115,18 @@ async fn main() -> anyhow::Result<()> {
         "认证存储已就绪（redis = 多实例共享、重启不掉线）"
     );
 
+    // 登录限流与认证存储共用 Redis；未配置时退回进程内存（单实例开发）。
+    let login_limiter = match &redis {
+        Some(conn) => LoginLimiter::redis(conn.clone()),
+        None => LoginLimiter::memory(),
+    };
+    tracing::info!(backend = login_limiter.backend_name(), "登录失败限流已就绪");
+
     let state = AppState {
         db,
         flows: Arc::new(flows),
         sessions: Arc::new(sessions),
+        login_limiter,
         cookie_secure: cfg.cookie_secure,
         mailer: Some(Arc::new(mailer::Mailer::new())),
         mail_settings_key,
@@ -138,8 +149,55 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("服务已启动 http://{addr}");
     tracing::info!(rp_id = %cfg.rp_id, rp_origin = %cfg.rp_origin, "WebAuthn 依赖方配置");
 
-    axum::serve(listener, app).await?;
+    // ConnectInfo 提供 TCP 对端地址，供登录限流在缺少 X-Forwarded-For 时兜底。
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal());
+
+    // compose 给 10 秒退出宽限；这里留 2 秒余量，避免被 SIGKILL。
+    match tokio::time::timeout(Duration::from_secs(8), server).await {
+        Ok(result) => result?,
+        Err(_) => tracing::warn!("优雅退出超时（8 秒），仍有在途请求未完成"),
+    }
     Ok(())
+}
+
+/// 等待 Ctrl-C 或 SIGTERM，随后停止接收新连接并等待在途请求完成。
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => {}
+            Err(err) => {
+                tracing::error!(%err, "监听 Ctrl-C 失败");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                tracing::error!(%err, "监听 SIGTERM 失败");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+
+    tracing::info!("收到退出信号：停止接收新请求，等待在途请求完成");
 }
 
 #[cfg(test)]

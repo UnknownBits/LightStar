@@ -152,12 +152,90 @@ mod tests {
         assert_eq!(count, 1);
 
         // 清理：审计表没有外键，需要手动删；用户删除会级联清掉凭证。
-        sqlx::query("DELETE FROM audit_logs WHERE actor_id = $1")
+        sqlx::query("DELETE FROM audit_logs WHERE actor_id = $1 OR target_id = $1")
             .bind(&user.id)
             .execute(db.pool())
             .await
             .unwrap();
         assert!(delete_user(&db, &user.id).await.unwrap());
         assert!(passkey_by_id(&db, &credential_id).await.unwrap().is_none());
+    }
+
+    /// 账户状态变更审计由数据库触发器统一落库：
+    /// 应用层带操作者上下文，直接 SQL 修改也留痕。
+    #[tokio::test]
+    async fn account_status_changes_are_audited() {
+        let Ok(url) = std::env::var("LIGHTSTAR_TEST_DATABASE_URL") else {
+            eprintln!("跳过 PostgreSQL 测试：未设置 LIGHTSTAR_TEST_DATABASE_URL");
+            return;
+        };
+        let db = Db::connect(&url).await.expect("连接测试数据库失败");
+        db.migrate().await.expect("执行迁移失败");
+
+        let email = format!("repo-test-{}@example.com", Uuid::new_v4());
+        let user = create_user(&db, &email, "repo-test", None).await.unwrap();
+        assert_eq!(user.status, AccountStatus::Unverified.as_str());
+
+        // 应用层路径：传入操作者，触发器记录 app 来源。
+        assert!(mark_email_verified(&db, &user.id, Some(&user.id))
+            .await
+            .unwrap());
+
+        let (actor, detail): (Option<String>, serde_json::Value) = sqlx::query_as(
+            "SELECT actor_id, detail FROM audit_logs
+             WHERE target_id = $1 AND event = $2 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(&user.id)
+        .bind(AUDIT_ACCOUNT_STATUS_CHANGED)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(actor.as_deref(), Some(user.id.as_str()));
+        assert_eq!(detail["from"], "unverified");
+        assert_eq!(detail["to"], "active");
+        assert_eq!(detail["source"], "app");
+
+        // 直接 SQL 路径：没有应用上下文时仍记录，actor 为空、来源为 database。
+        sqlx::query("UPDATE app_users SET status = 'disabled' WHERE id = $1::uuid")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let (actor, detail): (Option<String>, serde_json::Value) = sqlx::query_as(
+            "SELECT actor_id, detail FROM audit_logs
+             WHERE target_id = $1 AND event = $2 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(&user.id)
+        .bind(AUDIT_ACCOUNT_STATUS_CHANGED)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert!(actor.is_none());
+        assert_eq!(detail["from"], "active");
+        assert_eq!(detail["to"], "disabled");
+        assert_eq!(detail["source"], "database");
+
+        // 状态没有实际变化时不应产生审计记录。
+        sqlx::query("UPDATE app_users SET status = 'disabled' WHERE id = $1::uuid")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_logs WHERE target_id = $1 AND event = $2",
+        )
+        .bind(&user.id)
+        .bind(AUDIT_ACCOUNT_STATUS_CHANGED)
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 2);
+
+        sqlx::query("DELETE FROM audit_logs WHERE actor_id = $1 OR target_id = $1")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        assert!(delete_user(&db, &user.id).await.unwrap());
     }
 }

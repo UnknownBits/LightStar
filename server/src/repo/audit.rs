@@ -1,6 +1,7 @@
 //! 安全审计日志。
 
 use serde_json::Value;
+use sqlx::{Postgres, Transaction};
 
 use crate::db::Db;
 use crate::error::ApiResult;
@@ -12,6 +13,31 @@ pub const AUDIT_PASSKEY_DELETED: &str = "passkey_deleted";
 pub const AUDIT_PASSKEY_COUNTER_REGRESSION: &str = "passkey_counter_regression";
 pub const AUDIT_AUTHORIZATION_UPDATED: &str = "authorization_updated";
 pub const AUDIT_AUTHORIZATION_OVERRIDES_CLEARED: &str = "authorization_overrides_cleared";
+pub const AUDIT_EMAIL_VERIFIED: &str = "email_verified";
+pub const AUDIT_EMAIL_CHANGED: &str = "email_changed";
+/// 由 `0005_account_status_audit.sql` 的触发器写入；查询界面接入前仅测试引用。
+#[allow(dead_code)]
+pub const AUDIT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";
+
+/// 在当前事务内设置状态变更触发器要读取的审计上下文。
+///
+/// `set_config(..., is_local = true)` 只作用于当前事务，事务结束自动失效；
+/// 因此更新与上下文必须走同一个事务/连接。
+pub(super) async fn set_audit_context(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_id: Option<&str>,
+    source: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT set_config('lightstar.actor_id', $1, true), \
+                set_config('lightstar.audit_source', $2, true)",
+    )
+    .bind(actor_id.unwrap_or(""))
+    .bind(source)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
 
 /// 追加一条安全审计记录。
 ///

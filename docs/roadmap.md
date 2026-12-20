@@ -4,7 +4,7 @@
 
 ## P0：上线阻塞
 
-- [ ] 推送 `develop` 到远端（本地领先的提交：邮箱验证、RBAC、代码结构整理）。
+- [x] 推送 `develop` 到远端（邮箱验证、RBAC、代码结构整理）。
 - [ ] 生产部署：DNS、GHCR 镜像、`deploy/docker-compose.yml`、Caddy TLS。
 - [ ] 生产环境变量：`SUPER_EMAIL`、`MAIL_SETTINGS_KEY`、`COOKIE_SECURE=true`、`RP_ID` / `RP_ORIGIN` 换成真实域名。
 - [ ] Resend 发件域名完成 SPF / DKIM / DMARC 验证，测试邮件真实投递。
@@ -13,9 +13,9 @@
 ## P1：安全与稳定性
 
 - [ ] 注册与删除通行密钥的 TOCTOU：把“检查数量 + 写入/删除”收进事务，或依赖数据库约束。
-- [ ] 登录限流：按 IP 与账户双维度，失败计数放 Redis，带冷却与退避。
-- [ ] 优雅退出：`axum::serve(...).with_graceful_shutdown(...)`，停止接收新请求并等待在途请求。
-- [ ] 账户状态变更审计：`disabled` / `active` / `unverified` 变化写入 `audit_logs`（触发器或应用层统一入口）。
+- [x] 登录限流：按 IP 与账户双维度，失败计数放 Redis（未配置时内存），带冷却与退避。
+- [x] 优雅退出：`axum::serve(...).with_graceful_shutdown(...)`，停止接收新请求并等待在途请求。
+- [x] 账户状态变更审计：`disabled` / `active` / `unverified` 变化写入 `audit_logs`（`0005` 触发器，含直接 SQL 变更）。
 - [ ] 清理测试残留账户（`verify-test-*`、`status-test-*`、`auth-test-*`、`repo-test-*` 等）。
 - [ ] CI：`cargo fmt --check`、`cargo test`、`cargo clippy -D warnings`、前端 `npm run build`。
 

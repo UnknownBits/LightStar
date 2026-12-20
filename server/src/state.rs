@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::db::Db;
 use crate::flow::FlowStore;
+use crate::login_limit::LoginLimiter;
 use crate::mailer::Mailer;
 use crate::session::SessionStore;
 
@@ -11,6 +12,8 @@ pub struct AppState {
     pub flows: Arc<FlowStore>,
     /// 登录会话：删掉一条记录即等于立即吊销该登录。
     pub sessions: Arc<SessionStore>,
+    /// 密码登录失败限流；按账户与来源 IP 双维度计数。
+    pub login_limiter: LoginLimiter,
     pub cookie_secure: bool,
     /// 邮件发送器；None 表示未配置凭据，此时验证码只写日志（开发环境）或返回 503（生产）。
     pub mailer: Option<Arc<Mailer>>,

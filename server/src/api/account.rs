@@ -1,6 +1,8 @@
 //! 密码账户、资料、会话设备管理。
 
-use axum::extract::{Path, State};
+use std::net::{IpAddr, SocketAddr};
+
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use serde::Deserialize;
@@ -9,6 +11,7 @@ use serde_json::{json, Value};
 use super::common::{build_session, normalize_email_shared, start_session};
 use crate::auth::{self, clear_session_headers, AuthUser};
 use crate::error::{ApiError, ApiResult};
+use crate::login_limit;
 use crate::models::{PasskeyView, SessionResponse};
 use crate::repo;
 use crate::state::AppState;
@@ -92,24 +95,77 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+/// 取客户端 IP：优先取 `X-Forwarded-For` 的最后一跳。
+///
+/// 生产部署只通过 Caddy 暴露应用端口，Caddy 会把真实来源追加到该头末尾；
+/// 客户端自带的伪造值只会在更前面，因此取最后一跳。本地直连时退回 TCP 对端。
+fn client_ip(headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .and_then(|value| value.trim().parse::<IpAddr>().ok())
+        .unwrap_or(peer)
+}
+
+/// 账户与 IP 两个维度都记一次失败；任一维度触发锁定时留下告警日志。
+async fn record_login_failure(state: &AppState, account_key: &str, ip_key: &str, ip: IpAddr) {
+    let account_lock = state.login_limiter.record_failure(account_key).await;
+    let ip_lock = state.login_limiter.record_failure(ip_key).await;
+    if account_lock > 0 || ip_lock > 0 {
+        tracing::warn!(
+            ip = %ip,
+            account_lock_secs = account_lock,
+            ip_lock_secs = ip_lock,
+            "登录失败次数过多，已临时锁定"
+        );
+    }
+}
+
 pub async fn login(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
     let email = req.email.trim().to_lowercase();
-    let user = repo::user_by_email(&state.db, &email)
-        .await?
-        .ok_or_else(|| ApiError::unauthorized("邮箱或密码不正确"))?;
+    let ip = client_ip(&headers, peer.ip());
+    let account_key = login_limit::account_key(&email);
+    let ip_key = login_limit::ip_key(&ip.to_string());
 
-    let hash = user
-        .password_hash
-        .as_deref()
-        .ok_or_else(|| ApiError::unauthorized("该账户未设置密码，请使用通行密钥登录"))?;
+    // 双维度任一处于锁定期就直接拒绝，不再校验密码。
+    let locked = state
+        .login_limiter
+        .locked_for(&account_key)
+        .await
+        .max(state.login_limiter.locked_for(&ip_key).await);
+    if let Some(retry_after) = locked {
+        return Err(ApiError::too_many_requests_after(
+            format!("尝试次数过多，请 {retry_after} 秒后再试"),
+            retry_after,
+        ));
+    }
+
+    let Some(user) = repo::user_by_email(&state.db, &email).await? else {
+        record_login_failure(&state, &account_key, &ip_key, ip).await;
+        return Err(ApiError::unauthorized("邮箱或密码不正确"));
+    };
+
+    let Some(hash) = user.password_hash.as_deref() else {
+        record_login_failure(&state, &account_key, &ip_key, ip).await;
+        return Err(ApiError::unauthorized(
+            "该账户未设置密码，请使用通行密钥登录",
+        ));
+    };
 
     if !auth::verify_password(hash, &req.password) {
+        record_login_failure(&state, &account_key, &ip_key, ip).await;
         return Err(ApiError::unauthorized("邮箱或密码不正确"));
     }
+
+    // 凭据正确：清除账户维度的失败计数；IP 维度故意保留，
+    // 防止攻击者用自己名下的正常账户登录一次就重置来源 IP 计数。
+    state.login_limiter.clear(&account_key).await;
 
     // 密码正确后才提示禁用状态，避免把账户状态泄露给未通过身份验证的人。
     if let Err(err) = auth::ensure_account_enabled(user.account_status()) {
@@ -275,8 +331,19 @@ pub async fn update_me(
 
     // 换邮箱后需要重新验证。禁用账户保持禁用；active/unverified 都回到 unverified。
     if email_changed {
-        repo::mark_email_unverified(&state.db, &user.id).await?;
+        repo::mark_email_unverified(&state.db, &user.id, Some(&user.id)).await?;
         repo::invalidate_email_codes(&state.db, &user.id).await?;
+        if let Err(err) = repo::audit(
+            &state.db,
+            Some(&user.id),
+            repo::AUDIT_EMAIL_CHANGED,
+            Some(&user.id),
+            json!({ "from": target.email, "to": new_email.as_deref() }),
+        )
+        .await
+        {
+            tracing::error!(error = %err.message, user = %user.id, "写入邮箱变更审计失败");
+        }
     }
 
     // 邮箱是身份标识的一部分：变更后作废该用户的全部旧会话，只保留当前这一枚。
@@ -294,4 +361,33 @@ pub async fn update_me(
         headers,
         Json(json!({ "ok": true, "user": super::common::public_user(&state, &fresh).await? })),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_ip_uses_last_forwarded_hop() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            "203.0.113.9, 198.51.100.7".parse().unwrap(),
+        );
+        let peer: IpAddr = "172.18.0.1".parse().unwrap();
+        assert_eq!(
+            client_ip(&headers, peer),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn client_ip_falls_back_to_peer() {
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+        assert_eq!(client_ip(&HeaderMap::new(), peer), peer);
+
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "not-an-ip".parse().unwrap());
+        assert_eq!(client_ip(&headers, peer), peer);
+    }
 }

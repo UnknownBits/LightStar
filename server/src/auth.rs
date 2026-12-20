@@ -240,6 +240,7 @@ mod tests {
             db: db.clone(),
             flows: std::sync::Arc::new(crate::flow::FlowStore::new()),
             sessions: sessions.clone(),
+            login_limiter: crate::login_limit::LoginLimiter::memory(),
             cookie_secure: false,
             mailer: Some(std::sync::Arc::new(crate::mailer::Mailer::new())),
             mail_settings_key: None,
@@ -295,6 +296,12 @@ mod tests {
         assert!(sessions.touch(&sid).await.unwrap().is_none());
         assert!(sessions.touch(&second_sid).await.unwrap().is_none());
 
+        // 直接 UPDATE 状态会触发状态变更审计；审计表无外键，测试需手动清。
+        sqlx::query("DELETE FROM audit_logs WHERE actor_id = $1 OR target_id = $1")
+            .bind(&user.id)
+            .execute(db.pool())
+            .await
+            .unwrap();
         repo::delete_user(&db, &user.id).await.unwrap();
     }
 }

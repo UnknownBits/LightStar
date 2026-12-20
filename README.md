@@ -39,9 +39,9 @@ npm run dev               # http://localhost:5173
 
 Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行密钥（WebAuthn）均通过 `/api/*` 调用后端。
 
-### Redis（会话与 WebAuthn 挑战存储，建议）
+### Redis（会话、WebAuthn 挑战与登录限流存储，建议）
 
-默认会话与 WebAuthn 挑战都保存在后端进程内存中，单实例可用，但重启会清空登录态和进行中的登录流程。配置 Redis 后，两者都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
+默认会话、WebAuthn 挑战与登录失败计数都保存在后端进程内存中，单实例可用，但重启会清空登录态、进行中的登录流程与限流计数。配置 Redis 后，它们都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
 
 在 `server/.env` 中加入：
 
@@ -69,8 +69,8 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 
 - `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
 - `aaguid`、`backup_eligible`、`backup_state` 记录认证器型号与备份状态；`backup_state` 在每次登录时刷新，反映凭证是否已被同步到云端。
-- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered`、`passkey_deleted`、`passkey_counter_regression` 以及 RBAC 的授权变更事件。
-- 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作。
+- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered`、`passkey_deleted`、`passkey_counter_regression`、RBAC 授权变更、`email_verified`、`email_changed`，以及由数据库触发器记录的 `account_status_changed`（含直接 SQL 修改，此时 `actor_id` 为空、`detail.source` 为 `database`）。
+- 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作；状态变更触发器内部也会吞掉审计异常并发出 `WARNING`。
 
 运行 PostgreSQL 集成测试（会创建临时用户并在结束时删除，需显式指定库地址）：
 

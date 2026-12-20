@@ -175,26 +175,44 @@ pub async fn consume_email_code(db: &Db, id: i64) -> ApiResult<()> {
 }
 
 /// 邮箱变更后回到未验证；管理员禁用的账户保持禁用。
-pub async fn mark_email_unverified(db: &Db, user_id: &str) -> ApiResult<()> {
+///
+/// 与状态更新同事务写入审计上下文，供状态变更触发器记录操作者。
+pub async fn mark_email_unverified(
+    db: &Db,
+    user_id: &str,
+    actor_id: Option<&str>,
+) -> ApiResult<()> {
+    let mut tx = db.pool().begin().await?;
+    super::audit::set_audit_context(&mut tx, actor_id, "app").await?;
     sqlx::query(
         "UPDATE app_users SET status = 'unverified', email_verified_at = NULL \
          WHERE id = $1::uuid AND status <> 'disabled'",
     )
     .bind(user_id)
-    .execute(db.pool())
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
 /// 只在 unverified 状态下激活；管理员禁用的账户不会被验证码重新启用。
-pub async fn mark_email_verified(db: &Db, user_id: &str) -> ApiResult<bool> {
+///
+/// 与状态更新同事务写入审计上下文，供状态变更触发器记录操作者。
+pub async fn mark_email_verified(
+    db: &Db,
+    user_id: &str,
+    actor_id: Option<&str>,
+) -> ApiResult<bool> {
+    let mut tx = db.pool().begin().await?;
+    super::audit::set_audit_context(&mut tx, actor_id, "app").await?;
     let rows = sqlx::query(
         "UPDATE app_users SET status = 'active', email_verified_at = now() \
          WHERE id = $1::uuid AND status = 'unverified'",
     )
     .bind(user_id)
-    .execute(db.pool())
+    .execute(&mut *tx)
     .await?
     .rows_affected();
+    tx.commit().await?;
     Ok(rows > 0)
 }

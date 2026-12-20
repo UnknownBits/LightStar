@@ -77,6 +77,19 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 
 `AuthUser` 提取器每次请求只查 `status` 列；发现 `disabled` 后调用 `revoke_user` 吊销该用户全部会话并返回 403，因此禁用会在下一次请求生效，不依赖用户主动登出。
 
+状态变化由 `0005_account_status_audit.sql` 的触发器统一写入 `audit_logs`（事件 `account_status_changed`，detail 含 `from` / `to` / `source`）。应用层更新时在同一事务里通过 `set_config` 传入操作者和来源 `app`；运维直接执行 SQL 同样留痕，此时 `actor_id` 为空、`source` 为 `database`。触发器内部吞掉审计写入异常并发出 `WARNING`，避免审计表故障阻断状态变更。
+
+## 登录限流
+
+密码登录按「账户」与「来源 IP」双维度计数，失败次数与锁定放 Redis（未配置 `REDIS_URL` 时退回进程内存）：
+
+- 15 分钟窗口内累计失败 5 次开始锁定；首次 30 秒，之后每继续失败一次翻倍，最长 15 分钟。
+- 锁定期内直接返回 429 和 `Retry-After`，不再校验密码。
+- 未知邮箱、未设置密码的账户同样计数，避免通过「是否被限流」推断账户是否存在。
+- 登录成功后只清账户维度计数，保留 IP 维度，防止攻击者用自己名下账户重置来源 IP 计数。
+- 来源 IP 优先取 `X-Forwarded-For` 最后一跳（Caddy 追加的真实来源），没有时使用 TCP 对端地址。
+- Redis 故障时记录错误日志并放行（fail-open），限流组件不可用不应阻断所有正常登录。
+
 ## 邮箱验证
 
 新注册账户为 `unverified`，但和 `active` 一样拥有完整功能。注册时自动生成 6 位验证码并尝试发送验证邮件；无论发送是否成功，注册都会成功。用户在「账户」页输入验证码，或点击「发送验证码」重新获取。
@@ -143,14 +156,16 @@ lightstar-server reset-password
 | 文件 | 职责 |
 | --- | --- |
 | `server/src/db.rs` | PostgreSQL 连接池与启动迁移 |
-| `server/src/repo.rs` | 用户、通行密钥、笔记的 SQL 读写 |
-| `server/migrations/` | 数据库表结构迁移 |
+| `server/src/repo/` | 按领域拆分的 SQL 读写（用户、授权、邮件、通行密钥、笔记、审计） |
+| `server/migrations/` | 数据库表结构迁移（含 `0005` 状态变更审计触发器） |
 | `server/src/session/` | `SessionStore`：`mod.rs` 对外入口，`memory.rs` / `redis.rs` 双后端，含单元与 Redis 集成测试 |
 | `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
+| `server/src/login_limit.rs` | `LoginLimiter`：登录失败限流，内存 / Redis 双后端 |
 | `server/src/redis_conn.rs` | 共享 Redis 连接，启动时 `PING` 验活 |
 | `server/src/auth.rs` | 密码哈希、Cookie 读写、`AuthUser` 提取器 |
 | `server/src/api/` | 按功能拆分：`account.rs` / `passkeys.rs` / `notes.rs` / `misc.rs`，`common.rs` 放共用会话逻辑 |
-| `server/src/main.rs` | `csrf_guard` 中间件、来源白名单 |
+| `server/src/routes.rs` | 路由表、CORS、`csrf_guard` 来源校验、静态文件 |
+| `server/src/main.rs` | 启动装配、ConnectInfo、Ctrl-C / SIGTERM 优雅退出 |
 | `front/src/api.ts` | 只发 `credentials: 'include'`，无 token 管道 |
 | `front/src/stores/auth.ts` | 只保存展示用的 `user`，无凭证 |
 | `front/src/views/AccountView.vue` | 账户设置；「密码」页含「我的设备」卡片 |
@@ -179,6 +194,8 @@ Redis key 设计（统一前缀 `lightstar`）：
   TTL = 7 天，每次命中请求刷新。
 - `lightstar:user:<user_id>:sessions`：Hash，字段 `公开句柄 -> sid`，TTL = 30 天，
   用于设备列表和按句柄吊销；列表时顺手清理过期索引。
+- `lightstar:login:fail:account:<sha256>` / `lightstar:login:fail:ip:<ip>`：String 失败计数，
+  TTL = 15 分钟；对应 `:lock` 键存在时表示处于锁定，TTL 为剩余锁定秒数。
 
 `created_at` 在代码里强制 30 天绝对上限：即使会话一直活跃、Redis TTL 一直续期，
 超过 30 天仍会失效。Redis 连接失败时服务拒绝启动；运行期存储故障返回 **503** 而不是 401，

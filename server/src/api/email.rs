@@ -145,15 +145,18 @@ pub async fn verify_code(
     }
 
     repo::consume_email_code(&state.db, record.id).await?;
-    repo::mark_email_verified(&state.db, &user.id).await?;
-    repo::audit(
+    repo::mark_email_verified(&state.db, &user.id, Some(&user.id)).await?;
+    if let Err(err) = repo::audit(
         &state.db,
         Some(&user.id),
-        "email_verified",
+        repo::AUDIT_EMAIL_VERIFIED,
         Some(&user.id),
         json!({ "email": me.email }),
     )
-    .await?;
+    .await
+    {
+        tracing::error!(error = %err.message, user = %user.id, "写入邮箱验证审计失败");
+    }
 
     let fresh = repo::user_by_id(&state.db, &user.id)
         .await?
