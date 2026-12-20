@@ -220,7 +220,7 @@ openProfile()
 
     <Card v-if="!auth.isAuthenticated" title="尚未登录" icon="🔒">
       <p>请先登录后再管理账户与通行密钥。</p>
-      <template #footer><p><ULink to="/login">前往登录</ULink></p></template>
+      <template #footer><p><ULink to="/auth/login">前往登录</ULink></p></template>
     </Card>
 
     <div v-else class="settings__layout">

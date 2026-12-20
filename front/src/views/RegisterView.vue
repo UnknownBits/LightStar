@@ -141,7 +141,7 @@ async function onSubmit() {
       </form>
 
       <template #footer>
-        <p>已有账号？<ULink to="/login">返回登录</ULink></p>
+        <p>已有账号？<ULink to="/auth/login">返回登录</ULink></p>
       </template>
     </Card>
   </div>

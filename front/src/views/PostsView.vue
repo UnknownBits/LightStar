@@ -101,7 +101,7 @@ onMounted(() => {
       <div class="posts-actions">
         <ULink v-if="auth.isAuthenticated" to="/posts/mine">我的帖子</ULink>
         <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">发布帖子</UButton>
-        <ULink v-else-if="!auth.isAuthenticated" to="/login?redirect=/posts/new">登录后发帖</ULink>
+        <ULink v-else-if="!auth.isAuthenticated" to="/auth/login?redirect=/posts/new">登录后发帖</ULink>
       </div>
     </header>
 
@@ -159,7 +159,7 @@ onMounted(() => {
       <div v-else class="empty-state">
         <p>暂时没有符合条件的帖子。</p>
         <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">发布第一篇帖子</UButton>
-        <ULink v-else-if="!auth.isAuthenticated" to="/login">登录后参与讨论</ULink>
+        <ULink v-else-if="!auth.isAuthenticated" to="/auth/login">登录后参与讨论</ULink>
       </div>
       <div v-if="nextCursor" class="load-more">
         <UButton outline :disabled="loadingMore" @click="loadPosts(false)">

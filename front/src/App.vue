@@ -14,7 +14,7 @@ const isConsole = computed(() => route.name === 'console')
   <Bar title="LightStar">
     <menu-item link="/">主页</menu-item>
     <menu-item link="/posts">帖子</menu-item>
-    <menu-item v-if="!auth.isAuthenticated" link="/login">登录</menu-item>
+    <menu-item v-if="!auth.isAuthenticated" link="/auth/login">登录</menu-item>
     <menu-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</menu-item>
     <menu-item v-if="auth.isAuthenticated" link="/user">我的主页</menu-item>
     <menu-item v-if="auth.isAuthenticated" link="/account">账户</menu-item>

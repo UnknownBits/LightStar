@@ -12,10 +12,15 @@ const router = createRouter({
       meta: { title: '首页' },
     },
     {
-      path: '/login',
+      path: '/auth/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
       meta: { title: '登录' },
+    },
+    {
+      // 兼容旧链接：统一跳到新的登录路径。
+      path: '/login',
+      redirect: { name: 'login' },
     },
     {
       path: '/register',

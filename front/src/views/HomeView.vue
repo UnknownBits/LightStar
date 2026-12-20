@@ -57,7 +57,7 @@ const features = [
         <p>与志同道合的玩家一起探索、建造与冒险。加入我们，开启属于你的方块世界。</p>
         <div class="hero__actions">
           <UButton type="primary" size="large" @click="router.push('/register')">立即加入</UButton>
-          <UButton outline size="large" @click="router.push('/login')">登录社区</UButton>
+          <UButton outline size="large" @click="router.push('/auth/login')">登录社区</UButton>
         </div>
       </div>
       <div class="hero__panel" aria-hidden="true">
