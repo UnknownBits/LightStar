@@ -18,11 +18,6 @@ const router = createRouter({
       meta: { title: '登录' },
     },
     {
-      // 兼容旧链接：统一跳到新的登录路径。
-      path: '/login',
-      redirect: { name: 'login' },
-    },
-    {
       path: '/register',
       name: 'register',
       component: () => import('@/views/RegisterView.vue'),
