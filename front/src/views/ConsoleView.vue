@@ -5,11 +5,14 @@ import UAlert from '@/components/ui/UAlert.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import Card from '@/components/ui/Card.vue'
 import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
 import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
+import USegmented from '@/components/ui/USegmented.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
-import { ApiError, api, type PublicUser } from '@/api'
+import { ApiError, api, type AccountStatus, type PublicUser } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { accountStatusLabel, accountStatusTone } from '@/utils/account-status'
 
@@ -29,6 +32,15 @@ const activeView = ref<ViewKey>('overview')
 const sidebarCollapsed = ref(false)
 const error = ref('')
 const loading = ref(false)
+const userFilter = ref<'' | AccountStatus>('')
+const userQuery = ref('')
+
+const userFilterOptions: Array<{ value: '' | AccountStatus; label: string }> = [
+  { value: '', label: '全部' },
+  { value: 'active', label: '启用' },
+  { value: 'unverified', label: '未验证' },
+  { value: 'disabled', label: '禁用' },
+]
 
 const navGroups = computed(() => {
   const groups: Array<{
@@ -84,6 +96,18 @@ const userCount = computed(() => users.value.length)
 const unverifiedCount = computed(
   () => users.value.filter((u) => u.status === 'unverified').length,
 )
+const filteredUsers = computed(() => {
+  const keyword = userQuery.value.trim().toLowerCase()
+  return users.value.filter((user) => {
+    if (userFilter.value && user.status !== userFilter.value) return false
+    if (!keyword) return true
+    return (
+      user.display_name.toLowerCase().includes(keyword) ||
+      (user.email ?? '').toLowerCase().includes(keyword) ||
+      user.id.toLowerCase().includes(keyword)
+    )
+  })
+})
 const recentUsers = computed(() => users.value.slice(0, 6))
 
 const overviewCards = computed(() => [
@@ -272,28 +296,58 @@ onMounted(() => {
 
         <template v-else-if="activeView === 'users'">
           <Card title="用户列表" icon="👥" class="user-card">
-            <div class="list-toolbar toolbar">
-              <p>
-                共 {{ userCount }} 位用户
-                <span v-if="unverifiedCount"> · {{ unverifiedCount }} 位未验证</span>
-              </p>
-              <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
+            <div class="table-toolbar">
+              <USegmented
+                v-model="userFilter"
+                :options="userFilterOptions"
+                appearance="pill"
+                aria-label="按状态筛选用户"
+              />
+              <div class="table-toolbar__group">
+                <div class="search-field">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" />
+                  </svg>
+                  <input
+                    v-model="userQuery"
+                    type="search"
+                    placeholder="搜索昵称、邮箱或 ID…"
+                    aria-label="搜索用户"
+                  >
+                </div>
+                <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
+              </div>
             </div>
-            <div class="table-scroll">
+
+            <ULoading v-if="loading && !users.length" text="正在加载用户…" />
+            <div v-else-if="filteredUsers.length" class="table-scroll">
               <table class="data-table users-table">
                 <thead>
                   <tr>
-                    <th>用户</th>
-                    <th>邮箱</th>
-                    <th>状态</th>
-                    <th>注册时间</th>
-                    <th>最近登录</th>
+                    <th scope="col">用户</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">注册时间</th>
+                    <th scope="col">最近登录</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in users" :key="row.id">
-                    <td class="cell-name"><ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink></td>
-                    <td class="cell-email" :title="row.email">{{ row.email ?? '—' }}</td>
+                  <tr v-for="row in filteredUsers" :key="row.id">
+                    <td>
+                      <div class="cell-identity">
+                        <span class="cell-avatar" aria-hidden="true">
+                          {{ (row.display_name || '?').slice(0, 1).toUpperCase() }}
+                        </span>
+                        <div class="cell-identity__text">
+                          <ULink :to="`/user/${row.id}`" class="cell-identity__title">
+                            {{ row.display_name }}
+                          </ULink>
+                          <div class="cell-identity__sub" :title="row.email">
+                            {{ row.email ?? '—' }}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
                     <td>
                       <UBadge :tone="accountStatusTone(row.status)">
                         {{ accountStatusLabel(row.status) }}
@@ -304,6 +358,18 @@ onMounted(() => {
                   </tr>
                 </tbody>
               </table>
+            </div>
+            <UEmptyState v-else plain description="没有符合条件的用户。" />
+
+            <div v-if="users.length" class="table-footer">
+              <span>
+                {{
+                  userQuery.trim() || userFilter
+                    ? `筛选出 ${filteredUsers.length} 位，共 ${userCount} 位用户`
+                    : `共 ${userCount} 位用户`
+                }}
+                <template v-if="unverifiedCount"> · {{ unverifiedCount }} 位未验证</template>
+              </span>
             </div>
           </Card>
         </template>
@@ -435,11 +501,8 @@ onMounted(() => {
 
 .user-card { width: 100%; }
 .console-main .page-header { margin-bottom: 18px; }
-.toolbar { margin-bottom: 12px; }
 .users-table { min-width: 560px; }
-.cell-name { white-space: nowrap; }
-.cell-email { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cell-date { white-space: nowrap; }
+.cell-date { white-space: nowrap; color: var(--text-muted); font-size: 12px; }
 .intro { font-size: 13px; }
 
 @media (max-width: 900px) {

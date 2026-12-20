@@ -1,10 +1,13 @@
 <script setup lang="ts" generic="T extends string">
 import { createNamespace } from '@/utils/com-factory'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: T
   options: Array<{ value: T; label: string }>
-}>()
+  appearance?: 'solid' | 'pill'
+}>(), {
+  appearance: 'solid',
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: T]
@@ -18,7 +21,7 @@ function select(value: T) {
 </script>
 
 <template>
-  <div :class="bem()" role="group">
+  <div :class="bem(undefined, { pill: appearance === 'pill' })" role="group">
     <button
       v-for="option in options"
       :key="option.value"
@@ -64,5 +67,33 @@ function select(value: T) {
   background: var(--accent);
   color: #fff;
   font-weight: 600;
+}
+
+.u-segmented--pill {
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--segment-track);
+}
+
+.u-segmented--pill .u-segmented__item {
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.u-segmented--pill .u-segmented__item:hover {
+  color: var(--text);
+}
+
+.u-segmented--pill .u-segmented__item--active,
+.u-segmented--pill .u-segmented__item--active:hover {
+  background: var(--segment-active);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--segment-active-shadow);
 }
 </style>

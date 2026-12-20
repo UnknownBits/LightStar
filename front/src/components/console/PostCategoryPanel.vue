@@ -341,34 +341,41 @@ onMounted(() => {
           <table class="data-table category-table">
             <thead>
               <tr>
-                <th>板块</th>
-                <th>说明</th>
-                <th>额外权限</th>
-                <th>排序</th>
-                <th>状态</th>
-                <th>操作</th>
+                <th scope="col">板块</th>
+                <th scope="col">说明</th>
+                <th scope="col">额外权限</th>
+                <th scope="col" class="cell-number">排序</th>
+                <th scope="col">状态</th>
+                <th scope="col" class="cell-actions">操作</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="category in categories" :key="category.id">
-                <td class="cell-name">
-                  <strong>{{ category.icon }} {{ category.name }}</strong>
-                  <small>{{ category.slug }}</small>
+                <td>
+                  <div class="cell-identity">
+                    <span class="cell-avatar cell-avatar--icon" aria-hidden="true">
+                      {{ category.icon }}
+                    </span>
+                    <div class="cell-identity__text">
+                      <div class="cell-identity__title">{{ category.name }}</div>
+                      <div class="cell-identity__sub">{{ category.slug }}</div>
+                    </div>
+                  </div>
                 </td>
                 <td class="cell-desc">{{ category.description || '—' }}</td>
                 <td>
                   <code v-if="category.required_permission">
                     {{ category.required_permission }}
                   </code>
-                  <span v-else>—</span>
+                  <span v-else class="cell-muted">—</span>
                 </td>
-                <td>{{ category.sort_order }}</td>
+                <td class="cell-number">{{ category.sort_order }}</td>
                 <td>
                   <UBadge :tone="category.is_active ? 'success' : 'danger'">
                     {{ category.is_active ? '启用' : '停用' }}
                   </UBadge>
                 </td>
-                <td>
+                <td class="cell-actions">
                   <div class="row-actions">
                     <UButton size="small" outline :disabled="savingEdit" @click="startEdit(category)">
                       编辑
@@ -389,6 +396,9 @@ onMounted(() => {
           </table>
         </div>
         <UEmptyState v-else plain description="暂无板块。" />
+        <div v-if="categories.length" class="table-footer">
+          <span>共 {{ categories.length }} 个板块</span>
+        </div>
       </template>
     </Card>
   </div>
@@ -452,19 +462,6 @@ onMounted(() => {
   min-width: 720px;
 }
 
-.cell-name {
-  white-space: nowrap;
-}
-
-.cell-name strong {
-  display: block;
-}
-
-.cell-name small {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 .cell-desc {
   max-width: 260px;
   color: var(--text-muted);
@@ -472,10 +469,14 @@ onMounted(() => {
 }
 
 code {
-  padding: 2px 6px;
+  display: inline-block;
+  padding: 3px 8px;
   border-radius: 6px;
-  background: var(--surface-strong);
-  font-size: 12px;
+  background: var(--muted-10);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {

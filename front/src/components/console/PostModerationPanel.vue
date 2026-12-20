@@ -7,6 +7,7 @@ import UButton from '@/components/ui/UButton.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import USegmented from '@/components/ui/USegmented.vue'
 import {
   ApiError,
   api,
@@ -31,6 +32,19 @@ const filters = reactive({
   category: '',
   author: '',
 })
+
+const statusOptions: Array<{ value: '' | PostStatus; label: string }> = [
+  { value: '', label: '全部状态' },
+  { value: 'published', label: '已发布' },
+  { value: 'hidden', label: '已隐藏' },
+  { value: 'deleted', label: '已删除' },
+]
+
+function setStatus(value: '' | PostStatus) {
+  if (filters.status === value) return
+  filters.status = value
+  void load(true)
+}
 
 async function loadCategories() {
   try {
@@ -138,30 +152,33 @@ onMounted(() => {
       操作会写入审计日志；重复操作保持幂等且不重复写入审计。
     </p>
 
-    <form class="filters" @submit.prevent="load(true)">
-      <select v-model="filters.status" aria-label="状态筛选" @change="load(true)">
-        <option value="">全部状态</option>
-        <option value="published">已发布</option>
-        <option value="hidden">已隐藏</option>
-        <option value="deleted">已删除</option>
-      </select>
-      <select v-model="filters.category" aria-label="板块筛选" @change="load(true)">
-        <option value="">全部板块</option>
-        <option v-for="item in categories" :key="item.id" :value="item.slug">
-          {{ item.icon }} {{ item.name }}
-        </option>
-      </select>
-      <input
-        v-model="filters.author"
-        type="text"
-        placeholder="作者用户 ID（可选）"
-        aria-label="作者用户 ID"
-      >
-      <UButton size="small" native-type="submit" :disabled="loading">筛选</UButton>
-      <UButton size="small" outline :disabled="loading" @click="resetFilters">
-        重置
-      </UButton>
-    </form>
+    <div class="table-toolbar moderation-toolbar">
+      <USegmented
+        :model-value="filters.status"
+        :options="statusOptions"
+        appearance="pill"
+        aria-label="按状态筛选帖子"
+        @update:model-value="setStatus"
+      />
+      <form class="filters" @submit.prevent="load(true)">
+        <select v-model="filters.category" aria-label="板块筛选" @change="load(true)">
+          <option value="">全部板块</option>
+          <option v-for="item in categories" :key="item.id" :value="item.slug">
+            {{ item.icon }} {{ item.name }}
+          </option>
+        </select>
+        <input
+          v-model="filters.author"
+          type="text"
+          placeholder="作者用户 ID（可选）"
+          aria-label="作者用户 ID"
+        >
+        <UButton size="small" native-type="submit" :disabled="loading">筛选</UButton>
+        <UButton size="small" outline :disabled="loading" @click="resetFilters">
+          重置
+        </UButton>
+      </form>
+    </div>
 
     <UAlert v-if="error" variant="error" class="panel-alert">{{ error }}</UAlert>
     <UAlert v-if="notice" variant="info" class="panel-alert">{{ notice }}</UAlert>
@@ -172,13 +189,13 @@ onMounted(() => {
         <table class="data-table moderation-table">
           <thead>
             <tr>
-              <th>帖子</th>
-              <th>作者</th>
-              <th>板块</th>
-              <th>状态 / 标记</th>
-              <th>评论</th>
-              <th>发布时间</th>
-              <th>操作</th>
+              <th scope="col">帖子</th>
+              <th scope="col">作者</th>
+              <th scope="col">板块</th>
+              <th scope="col">状态 / 标记</th>
+              <th scope="col" class="cell-number">评论</th>
+              <th scope="col">发布时间</th>
+              <th scope="col" class="cell-actions">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -206,9 +223,9 @@ onMounted(() => {
                   <UBadge v-if="post.comments_locked">锁定</UBadge>
                 </div>
               </td>
-              <td>{{ post.comment_count }}</td>
+              <td class="cell-number">{{ post.comment_count }}</td>
               <td class="cell-date">{{ formatPostTime(post.created_at) }}</td>
-              <td>
+              <td class="cell-actions">
                 <div class="row-actions">
                   <template v-if="post.status !== 'deleted'">
                     <UButton
@@ -293,10 +310,13 @@ onMounted(() => {
       </div>
       <UEmptyState v-else plain description="没有符合筛选条件的帖子。" />
 
-      <div v-if="nextCursor" class="load-more">
-        <UButton outline :disabled="loadingMore" @click="load(false)">
-          {{ loadingMore ? '加载中…' : '加载更多' }}
-        </UButton>
+      <div v-if="posts.length" class="table-footer">
+        <span>已显示 {{ posts.length }} 篇{{ nextCursor ? '，还有更多' : '' }}</span>
+        <div v-if="nextCursor" class="table-footer__actions">
+          <UButton size="small" outline :disabled="loadingMore" @click="load(false)">
+            {{ loadingMore ? '加载中…' : '加载更多' }}
+          </UButton>
+        </div>
       </div>
     </template>
   </Card>
@@ -310,13 +330,14 @@ onMounted(() => {
 .filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  margin: 14px 0;
 }
 
 .filters select,
 .filters input {
-  padding: 7px 10px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-strong);
@@ -324,11 +345,13 @@ onMounted(() => {
   font: inherit;
   font-size: 13px;
   outline: 0;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .filters select:focus,
 .filters input:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-10);
 }
 
 .panel-alert {
@@ -342,6 +365,17 @@ onMounted(() => {
 .cell-title {
   min-width: 180px;
   max-width: 280px;
+}
+
+.moderation-table .cell-title a {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.moderation-table .cell-title a:hover {
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .cell-note {
@@ -369,6 +403,6 @@ onMounted(() => {
 }
 
 .moderation-table .row-actions {
-  min-width: 260px;
+  min-width: 220px;
 }
 </style>

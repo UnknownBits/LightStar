@@ -74,7 +74,7 @@ front/src/
 │   ├── layout/       顶部导航与搜索（Bar、MenuItem、SearchBox）
 │   ├── posts/        帖子卡片、Markdown 内容展示
 │   └── console/      控制台内的独立面板（邮件设置、帖子管理、帖子板块）
-├── assets/patterns.css 跨页面复用的布局模式（列表、表格、加载更多等）
+├── assets/patterns.css 跨页面复用的布局模式（列表、表格、工具栏、搜索框、加载更多等）
 └── utils/            账户状态文案、帖子状态文案、WebAuthn 辅助、BEM 工具、UI 色调类型
 ```
 

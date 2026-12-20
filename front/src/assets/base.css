@@ -27,6 +27,9 @@
   --danger: #ef4444;
   --danger-10: rgba(239, 68, 68, .12);
   --muted-10: rgba(148, 163, 184, .16);
+  --segment-track: rgba(15, 23, 42, .06);
+  --segment-active: #ffffff;
+  --segment-active-shadow: 0 1px 2px rgba(15, 23, 42, .12);
 
   --page-bg: #f4f8fd;
   --surface: rgba(255, 255, 255, .78);
