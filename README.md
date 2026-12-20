@@ -4,6 +4,7 @@
 
 - [架构说明](docs/architecture.md)：目录分层、请求生命周期、数据表
 - [认证与授权](docs/auth-bff.md)：会话、邮箱验证、通行密钥、RBAC
+- [帖子系统](docs/posts.md)：板块、帖子、评论、版主管理、内容安全与限流
 - [下一步路线](docs/roadmap.md)：上线阻塞、安全加固、功能计划
 
 ## 本地开发
@@ -39,9 +40,9 @@ npm run dev               # http://localhost:5173
 
 Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行密钥（WebAuthn）均通过 `/api/*` 调用后端。
 
-### Redis（会话、WebAuthn 挑战与登录限流存储，建议）
+### Redis（会话、WebAuthn 挑战、登录限流与内容限流存储，建议）
 
-默认会话、WebAuthn 挑战与登录失败计数都保存在后端进程内存中，单实例可用，但重启会清空登录态、进行中的登录流程与限流计数。配置 Redis 后，它们都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
+默认会话、WebAuthn 挑战、登录失败计数与帖子/评论写入限流计数都保存在后端进程内存中，单实例可用，但重启会清空登录态、进行中的登录流程与限流计数。配置 Redis 后，它们都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
 
 在 `server/.env` 中加入：
 
@@ -75,5 +76,7 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 运行 PostgreSQL 集成测试（会创建临时用户并在结束时删除，需显式指定库地址）：
 
 ```bash
-LIGHTSTAR_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/lightstar cargo test repo_
+LIGHTSTAR_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/lightstar cargo test
 ```
+
+帖子系统测试会临时创建用户、帖子与板块并在结束时清理；未设置 `LIGHTSTAR_TEST_DATABASE_URL` 时自动跳过真实数据库测试。帖子相关的权限、状态机、接口与内容安全说明见 [`docs/posts.md`](docs/posts.md)。
