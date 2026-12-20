@@ -233,20 +233,35 @@ const features = [
 .latest-posts {
   position: relative;
   isolation: isolate;
-  padding: 6px 8px 10px 6px;
+  padding: 8px 10px 14px;
 }
 
-/* 垫在卡片后方的一层背景，从右侧与底部露出形成层次 */
+/* 柔和的背景垫层：无描边、无硬阴影，只从卡片下方轻轻透出 */
 .latest-posts__backdrop {
   position: absolute;
-  inset: 16px 0 2px 18px;
+  inset: 14px 2px 2px 18px;
   z-index: 0;
-  border: 1px solid var(--border);
-  border-radius: 22px;
+  border-radius: 26px;
   background:
-    radial-gradient(circle at 85% 12%, var(--accent-20), transparent 48%),
-    linear-gradient(135deg, var(--accent-10), var(--surface-strong) 68%, var(--accent-10));
-  box-shadow: var(--shadow);
+    radial-gradient(120% 130% at 88% 0%, var(--accent-20), transparent 58%),
+    linear-gradient(135deg, var(--accent-20), var(--accent-10) 42%, transparent 78%);
+  opacity: 0.7;
+  filter: blur(3px);
+  transform: rotate(-0.35deg);
+  pointer-events: none;
+}
+
+/* 在垫层外侧再晕开一层主题色光晕，让边缘与页面底色自然融合 */
+.latest-posts::before {
+  content: '';
+  position: absolute;
+  inset: 22px 8px 4px 26px;
+  z-index: 0;
+  border-radius: 32px;
+  background: radial-gradient(60% 80% at 78% 28%, var(--accent-20), transparent 72%);
+  filter: blur(22px);
+  opacity: 0.8;
+  pointer-events: none;
 }
 
 .latest-posts__card {
@@ -351,11 +366,17 @@ const features = [
 
 @media (max-width: 640px) {
   .latest-posts {
-    padding: 4px 6px 8px 2px;
+    padding: 6px 6px 10px;
   }
 
   .latest-posts__backdrop {
-    inset: 12px 0 2px 10px;
+    inset: 10px 0 2px 10px;
+    filter: blur(2px);
+  }
+
+  .latest-posts::before {
+    inset: 16px 4px 2px 16px;
+    filter: blur(16px);
   }
 
   .latest-head {
