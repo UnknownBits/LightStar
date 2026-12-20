@@ -82,8 +82,7 @@ const features = [
     </section>
 
     <section class="latest-posts">
-      <div class="latest-posts__backdrop" aria-hidden="true" />
-      <Card class="latest-posts__card">
+      <Card>
         <template #head>
           <div class="latest-head">
             <div class="latest-head__title">
@@ -230,49 +229,6 @@ const features = [
   color: var(--text-muted);
 }
 
-.latest-posts {
-  position: relative;
-  isolation: isolate;
-  padding: 8px 10px 14px;
-}
-
-/* 柔和的背景垫层：无描边、无硬阴影，只从卡片下方轻轻透出 */
-.latest-posts__backdrop {
-  position: absolute;
-  inset: 14px 2px 2px 18px;
-  z-index: 0;
-  border-radius: 26px;
-  background:
-    radial-gradient(120% 130% at 88% 0%, var(--accent-20), transparent 58%),
-    linear-gradient(135deg, var(--accent-20), var(--accent-10) 42%, transparent 78%);
-  opacity: 0.7;
-  filter: blur(3px);
-  transform: rotate(-0.35deg);
-  pointer-events: none;
-}
-
-/* 在垫层外侧再晕开一层主题色光晕，让边缘与页面底色自然融合 */
-.latest-posts::before {
-  content: '';
-  position: absolute;
-  inset: 22px 8px 4px 26px;
-  z-index: 0;
-  border-radius: 32px;
-  background: radial-gradient(60% 80% at 78% 28%, var(--accent-20), transparent 72%);
-  filter: blur(22px);
-  opacity: 0.8;
-  pointer-events: none;
-}
-
-.latest-posts__card {
-  position: relative;
-  z-index: 1;
-}
-
-.latest-posts .latest-posts__card:hover {
-  transform: none;
-}
-
 .latest-head {
   display: flex;
   align-items: center;
@@ -365,20 +321,6 @@ const features = [
 }
 
 @media (max-width: 640px) {
-  .latest-posts {
-    padding: 6px 6px 10px;
-  }
-
-  .latest-posts__backdrop {
-    inset: 10px 0 2px 10px;
-    filter: blur(2px);
-  }
-
-  .latest-posts::before {
-    inset: 16px 4px 2px 16px;
-    filter: blur(16px);
-  }
-
   .latest-head {
     flex-wrap: wrap;
     align-items: flex-start;
