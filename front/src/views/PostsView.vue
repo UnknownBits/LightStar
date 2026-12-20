@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
+import USegmented from '@/components/ui/USegmented.vue'
 import PostCard from '@/components/posts/PostCard.vue'
 import { ApiError, api, type PostCategory, type PostSummary } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -28,6 +33,11 @@ const authorName = computed(() => {
   return found?.author.display_name ?? '该用户'
 })
 const canPost = computed(() => auth.isAuthenticated && auth.can('post:create'))
+
+const sortOptions: Array<{ value: 'latest' | 'active'; label: string }> = [
+  { value: 'latest', label: '最新发布' },
+  { value: 'active', label: '最近活跃' },
+]
 
 async function loadCategories() {
   try {
@@ -68,12 +78,6 @@ function chooseCategory(slug: string) {
   void loadPosts(true)
 }
 
-function chooseSort(value: 'latest' | 'active') {
-  if (sort.value === value) return
-  sort.value = value
-  void loadPosts(true)
-}
-
 function clearAuthor() {
   const query: Record<string, string> = {}
   if (category.value) query.category = category.value
@@ -81,7 +85,7 @@ function clearAuthor() {
   void router.replace({ name: 'posts', query })
 }
 
-watch(author, () => {
+watch([author, sort], () => {
   void loadPosts(true)
 })
 
@@ -93,22 +97,25 @@ onMounted(() => {
 
 <template>
   <div class="posts-page">
-    <header class="posts-head">
-      <div>
-        <h1>社区帖子</h1>
-        <p>游客也能直接浏览公开帖子；登录后即可发帖、评论与查看个人帖子。</p>
-      </div>
-      <div class="posts-actions">
+    <PageHeader
+      title="社区帖子"
+      description="游客也能直接浏览公开帖子；登录后即可发帖、评论与查看个人帖子。"
+    >
+      <template #actions>
         <ULink v-if="auth.isAuthenticated" to="/posts/mine">我的帖子</ULink>
         <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">发布帖子</UButton>
-        <ULink v-else-if="!auth.isAuthenticated" to="/auth/login?redirect=/posts/new">登录后发帖</ULink>
-      </div>
-    </header>
+        <ULink v-else-if="!auth.isAuthenticated" to="/auth/login?redirect=/posts/new">
+          登录后发帖
+        </ULink>
+      </template>
+    </PageHeader>
 
-    <div v-if="author" class="filter-notice">
+    <UAlert v-if="author" variant="info">
       <span>正在查看 {{ authorName }} 的公开帖子</span>
-      <UButton size="small" outline @click="clearAuthor">查看全部</UButton>
-    </div>
+      <template #action>
+        <UButton size="small" outline @click="clearAuthor">查看全部</UButton>
+      </template>
+    </UAlert>
 
     <div class="category-tabs" role="tablist" aria-label="帖子板块">
       <button
@@ -132,35 +139,33 @@ onMounted(() => {
       </button>
     </div>
 
-    <div class="posts-toolbar">
-      <div class="sort-tabs" role="group" aria-label="排序方式">
-        <button type="button" :class="{ active: sort === 'latest' }" @click="chooseSort('latest')">
-          最新发布
-        </button>
-        <button type="button" :class="{ active: sort === 'active' }" @click="chooseSort('active')">
-          最近活跃
-        </button>
-      </div>
+    <div class="list-toolbar">
+      <USegmented v-model="sort" :options="sortOptions" aria-label="排序方式" />
       <span v-if="!loading" class="posts-count">
         {{ posts.length }} 篇{{ nextCursor ? '（还有更多）' : '' }}
       </span>
     </div>
 
-    <div v-if="error" class="alert" role="alert">
+    <UAlert v-if="error" variant="error">
       <span>{{ error }}</span>
-      <UButton size="small" outline @click="loadPosts(true)">重试</UButton>
-    </div>
+      <template #action>
+        <UButton size="small" outline @click="loadPosts(true)">重试</UButton>
+      </template>
+    </UAlert>
 
-    <div v-if="loading" class="loading">正在加载帖子…</div>
+    <ULoading v-if="loading" text="正在加载帖子…" />
     <template v-else>
       <div v-if="posts.length" class="post-list">
         <PostCard v-for="post in posts" :key="post.id" :post="post" />
       </div>
-      <div v-else class="empty-state">
-        <p>暂时没有符合条件的帖子。</p>
-        <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">发布第一篇帖子</UButton>
-        <ULink v-else-if="!auth.isAuthenticated" to="/auth/login">登录后参与讨论</ULink>
-      </div>
+      <UEmptyState v-else description="暂时没有符合条件的帖子。">
+        <template #action>
+          <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">
+            发布第一篇帖子
+          </UButton>
+          <ULink v-else-if="!auth.isAuthenticated" to="/auth/login">登录后参与讨论</ULink>
+        </template>
+      </UEmptyState>
       <div v-if="nextCursor" class="load-more">
         <UButton outline :disabled="loadingMore" @click="loadPosts(false)">
           {{ loadingMore ? '加载中…' : '加载更多' }}
@@ -175,41 +180,6 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.posts-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.posts-head h1 {
-  font-size: 28px;
-}
-
-.posts-head p {
-  margin-top: 4px;
-  font-size: 14px;
-}
-
-.posts-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  white-space: nowrap;
-}
-
-.filter-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
 }
 
 .category-tabs {
@@ -241,89 +211,8 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.posts-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.sort-tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.sort-tabs button {
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.sort-tabs button.active {
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
-}
-
 .posts-count {
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.post-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.alert {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-  font-size: 13px;
-}
-
-.loading,
-.empty-state {
-  padding: 40px 16px;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  border: 1px dashed var(--border);
-  border-radius: 14px;
-}
-
-.load-more {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 12px;
-}
-
-@media (max-width: 640px) {
-  .posts-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 </style>

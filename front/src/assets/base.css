@@ -20,6 +20,14 @@
   --accent-20: var(--theme-accent-color-20);
   --accent-30: var(--theme-accent-color-30);
 
+  --success: #10b981;
+  --success-10: rgba(16, 185, 129, .12);
+  --warning: #f59e0b;
+  --warning-10: rgba(245, 158, 11, .14);
+  --danger: #ef4444;
+  --danger-10: rgba(239, 68, 68, .12);
+  --muted-10: rgba(148, 163, 184, .16);
+
   --page-bg: #f4f8fd;
   --surface: rgba(255, 255, 255, .78);
   --surface-strong: #ffffff;

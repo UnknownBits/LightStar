@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UField from '@/components/ui/UField.vue'
+import ULink from '@/components/ui/ULink.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -69,11 +71,10 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
   <div class="auth">
     <Card title="登录 LightStar" icon="🔑">
       <form class="auth__form" @submit.prevent="onPasswordLogin">
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
-        <div v-if="notice && !error" class="notice" role="status">{{ notice }}</div>
+        <UAlert v-if="error" variant="error">{{ error }}</UAlert>
+        <UAlert v-if="notice && !error" variant="info">{{ notice }}</UAlert>
 
-        <div class="field">
-          <label for="email">邮箱</label>
+        <UField label="邮箱" for-id="email">
           <input
             id="email"
             v-model="email"
@@ -84,10 +85,9 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
             :disabled="loading"
             required
           >
-        </div>
+        </UField>
 
-        <div class="field">
-          <label for="password">密码</label>
+        <UField label="密码" for-id="password">
           <div class="input-affix">
             <input
               id="password"
@@ -108,7 +108,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
               {{ showPassword ? '隐藏' : '显示' }}
             </button>
           </div>
-        </div>
+        </UField>
 
         <UButton size="large" native-type="submit" block :disabled="loading">
           {{ submitting ? '登录中…' : '登录' }}
@@ -142,7 +142,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
         </UButton>
       </div>
 
-      <p v-if="thirdParty" class="notice" role="status">{{ thirdParty }}</p>
+      <UAlert v-if="thirdParty" variant="info">{{ thirdParty }}</UAlert>
 
       <p v-if="auth.webAuthnAvailable" class="hint">
         在邮箱输入框中可直接选择已保存的通行密钥自动登录。
@@ -175,40 +175,11 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
   gap: 16px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field label {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.field input {
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  outline: 0;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.field input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
 .input-affix {
   position: relative;
 }
 
-.input-affix input {
+.auth .input-affix input#password {
   padding-right: 64px;
 }
 
@@ -229,15 +200,6 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
 
 .affix-btn:hover {
   background: var(--accent-10);
-}
-
-.alert,
-.notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
 }
 
 .divider {

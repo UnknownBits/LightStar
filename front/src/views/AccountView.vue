@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UBadge from '@/components/ui/UBadge.vue'
+import Card from '@/components/ui/Card.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UField from '@/components/ui/UField.vue'
+import ULink from '@/components/ui/ULink.vue'
 import { ApiError, api, type SessionView } from '@/api'
 import { useAuthStore } from '@/stores/auth'
-import { accountStatusLabel } from '@/utils/account-status'
+import { accountStatusLabel, accountStatusTone } from '@/utils/account-status'
 import { describeWebAuthnError } from '@/utils/webauthn'
 
 type Section = 'profile' | 'password' | 'passkey' | 'appearance'
@@ -213,10 +217,7 @@ openProfile()
 
 <template>
   <div class="settings">
-    <div class="settings__head">
-      <h1>设置</h1>
-      <p>管理您的个人资料和账户设置</p>
-    </div>
+    <PageHeader title="设置" description="管理您的个人资料和账户设置" />
 
     <Card v-if="!auth.isAuthenticated" title="尚未登录" icon="🔒">
       <p>请先登录后再管理账户与通行密钥。</p>
@@ -242,12 +243,12 @@ openProfile()
       </nav>
 
       <div class="settings__content">
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
-        <div v-if="notice" class="notice" role="status">{{ notice }}</div>
+        <UAlert v-if="error" variant="error">{{ error }}</UAlert>
+        <UAlert v-if="notice" variant="info">{{ notice }}</UAlert>
 
-        <div v-if="isUnverified" class="status-note" role="status">
+        <UAlert v-if="isUnverified" variant="warning">
           <strong>邮箱未验证</strong>
-          <span>验证邮箱后账户会显示为“启用”。社区功能不受影响。</span>
+          <span class="status-note__text">验证邮箱后账户会显示为“启用”。社区功能不受影响。</span>
           <div class="verify-box">
             <input
               v-model="verifyCode"
@@ -265,7 +266,7 @@ openProfile()
               {{ cooldown > 0 ? `${cooldown}s 后重发` : sendingCode ? '发送中…' : '发送验证码' }}
             </UButton>
           </div>
-        </div>
+        </UAlert>
 
         <!-- 简介 -->
         <template v-if="section === 'profile'">
@@ -273,14 +274,12 @@ openProfile()
             <h2>个人资料信息</h2>
             <p class="panel__desc">更新您的姓名和电子邮件地址</p>
 
-            <div class="field">
-              <label for="profile-name">名称</label>
+            <UField label="名称" for-id="profile-name">
               <input id="profile-name" v-model="profile.name" type="text" maxlength="32">
-            </div>
-            <div class="field">
-              <label for="profile-email">电子邮件地址</label>
+            </UField>
+            <UField label="电子邮件地址" for-id="profile-email">
               <input id="profile-email" v-model="profile.email" type="email">
-            </div>
+            </UField>
             <div class="panel__actions">
               <UButton size="small" :disabled="saving || !profile.name.trim() || !profile.email.trim()" @click="saveProfile">
                 {{ saving ? '保存中…' : '保存' }}
@@ -318,7 +317,7 @@ openProfile()
             <p class="panel__desc">当前账户的密码登录状态</p>
             <div class="info-row">
               <span>账户状态</span>
-              <span class="status-badge" :class="`status-badge--${auth.user?.status}`">{{ statusLabel }}</span>
+              <UBadge :tone="accountStatusTone(auth.user?.status)">{{ statusLabel }}</UBadge>
             </div>
             <div class="info-row">
               <span>登录方式</span>
@@ -336,13 +335,13 @@ openProfile()
             <p class="panel__desc">这些设备当前保持登录状态；退出后需要重新验证身份。</p>
 
             <p v-if="sessionsLoading" class="hint">正在加载设备…</p>
-            <div v-else-if="sessionsError" class="alert" role="alert">{{ sessionsError }}</div>
+            <UAlert v-else-if="sessionsError" variant="error">{{ sessionsError }}</UAlert>
             <ul v-else-if="sessions.length" class="devices">
               <li v-for="device in sessions" :key="device.id">
                 <div class="devices__info">
                   <div class="devices__title">
                     <strong>{{ device.device }}</strong>
-                    <span v-if="device.current" class="devices__badge">当前设备</span>
+                    <UBadge v-if="device.current">当前设备</UBadge>
                   </div>
                   <small>
                     最近活跃 {{ formatTime(device.last_seen) }} · 登录于 {{ formatTime(device.created_at) }}
@@ -421,10 +420,7 @@ openProfile()
 </template>
 
 <style scoped>
-.settings { max-width: 1040px; margin: 0 auto; }
-.settings__head { margin-bottom: 22px; }
-.settings__head h1 { font-size: 28px; }
-.settings__head p { margin-top: 4px; }
+.settings { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
 
 .settings__layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
 
@@ -467,22 +463,15 @@ openProfile()
 .panel__desc { margin-top: 4px; margin-bottom: 18px; font-size: 13px; }
 .panel__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
-.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.field label { font-size: 13px; font-weight: 600; color: var(--text); }
-.field input {
-  width: 100%; padding: 10px 12px;
-  border: 1px solid var(--border); border-radius: 10px;
-  background: var(--surface-strong); color: var(--text); font: inherit; font-size: 14px;
-}
-.field input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-10); }
+.panel .u-field { margin-bottom: 14px; }
 
 .danger-box {
   padding: 16px;
   border: 1px solid rgba(239, 68, 68, .35);
   border-radius: 12px;
-  background: rgba(239, 68, 68, .08);
+  background: var(--danger-10);
 }
-.danger-box strong { color: #ef4444; font-size: 14px; }
+.danger-box strong { color: var(--danger); font-size: 14px; }
 .danger-box p { margin: 6px 0 14px; font-size: 13px; }
 
 .confirm-mask {
@@ -522,46 +511,22 @@ openProfile()
 .devices__title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .devices strong { color: var(--text); font-size: 13px; }
 .devices small { color: var(--text-muted); font-size: 11px; }
-.devices__badge {
-  padding: 2px 8px; border-radius: 999px;
-  background: var(--accent-10); color: var(--accent);
-  font-size: 11px; font-weight: 600;
-}
 
 .info-row {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px;
 }
-.info-row span { color: var(--text-muted); }
+.info-row > span:first-child { color: var(--text-muted); }
 .info-row strong { color: var(--text); }
-.info-row .status-badge { color: var(--text); }
-.info-row .status-badge--active { color: #10b981; }
-.info-row .status-badge--unverified { color: #f59e0b; }
-.info-row .status-badge--disabled { color: #ef4444; }
 .hint { margin-top: 14px; font-size: 12px; }
 
-.status-note {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid rgba(245, 158, 11, .35);
-  border-radius: 10px;
-  background: rgba(245, 158, 11, .08);
-  font-size: 13px;
-}
-.status-note strong { color: #f59e0b; }
+.status-note__text { color: var(--text-muted); }
 .verify-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .verify-box input {
   width: 160px; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--surface-strong);
   color: var(--text); font: inherit; letter-spacing: 2px; outline: 0;
 }
-.status-badge {
-  padding: 2px 9px; border-radius: 999px;
-  font-size: 11px; font-weight: 600;
-}
-.status-badge--active { background: rgba(16, 185, 129, .12); }
-.status-badge--unverified { background: rgba(245, 158, 11, .14); }
-.status-badge--disabled { background: rgba(239, 68, 68, .12); }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .stat {
@@ -572,11 +537,6 @@ openProfile()
 .stat__label { color: var(--text-muted); font-size: 12px; }
 .stat__value { color: var(--text); font-size: 24px; font-weight: 700; }
 .stat small { color: var(--text-muted); font-size: 11px; }
-
-.alert, .notice {
-  padding: 10px 14px; border-radius: 10px;
-  background: var(--accent-10); color: var(--accent); font-size: 13px;
-}
 
 @media (max-width: 760px) {
   .settings__layout { grid-template-columns: 1fr; }

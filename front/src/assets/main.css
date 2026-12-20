@@ -1,6 +1,7 @@
 @import "base.css";
 @import "light.css";
 @import "dark.css";
+@import "patterns.css";
 
 body {
   min-height: 100vh;

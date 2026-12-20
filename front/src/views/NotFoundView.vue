@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import Card from '@/components/Card.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import ULink from '@/components/ui/ULink.vue'
 </script>
 
 <template>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UField from '@/components/ui/UField.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import {
   ApiError,
   api,
@@ -185,13 +188,16 @@ watch(
         正文保存原始 Markdown，展示时由服务端实时清洗渲染。
       </p>
 
-      <div v-if="loading" class="loading">正在加载…</div>
+      <ULoading v-if="loading" text="正在加载…" />
       <template v-else>
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <UAlert v-if="error" variant="error">{{ error }}</UAlert>
 
         <div v-if="!loadFailed && canEdit" class="editor-form">
-          <div class="field">
-            <label for="post-category">板块</label>
+          <UField
+            label="板块"
+            for-id="post-category"
+            hint="没有可选板块时，说明当前账户缺少发帖权限。"
+          >
             <select id="post-category" v-model="form.category_id" :disabled="saving">
               <option value="" disabled>请选择板块</option>
               <option
@@ -203,11 +209,9 @@ watch(
                 {{ item.label }}{{ item.disabled ? '（无发帖权限）' : '' }}
               </option>
             </select>
-            <small>没有可选板块时，说明当前账户缺少发帖权限。</small>
-          </div>
+          </UField>
 
-          <div class="field">
-            <label for="post-title">标题</label>
+          <UField label="标题" for-id="post-title" hint-align="end">
             <input
               id="post-title"
               v-model="form.title"
@@ -216,11 +220,10 @@ watch(
               placeholder="用一句话概括你的帖子"
               :disabled="saving"
             >
-            <small>{{ form.title.length }} / 120</small>
-          </div>
+            <template #hint>{{ form.title.length }} / 120</template>
+          </UField>
 
-          <div class="field">
-            <label for="post-content">正文（Markdown）</label>
+          <UField label="正文（Markdown）" for-id="post-content" hint-align="end">
             <textarea
               id="post-content"
               v-model="form.content"
@@ -229,8 +232,8 @@ watch(
               placeholder="写下你的内容…"
               :disabled="saving"
             />
-            <small>{{ form.content.length }} / 50000</small>
-          </div>
+            <template #hint>{{ form.content.length }} / 50000</template>
+          </UField>
 
           <div class="editor-actions">
             <UButton :disabled="saving || loading" @click="save">
@@ -267,73 +270,15 @@ watch(
   font-size: 13px;
 }
 
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-  font-size: 13px;
-}
-
 .editor-form {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field label {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  outline: 0;
-}
-
-.field textarea {
-  line-height: 1.7;
-  resize: vertical;
-}
-
-.field input:focus,
-.field select:focus,
-.field textarea:focus {
-  border-color: var(--accent);
-}
-
-.field small {
-  align-self: flex-end;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
 .editor-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-
-.loading {
-  padding: 24px 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
 }
 </style>

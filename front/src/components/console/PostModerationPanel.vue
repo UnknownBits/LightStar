@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UBadge from '@/components/ui/UBadge.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import {
   ApiError,
   api,
@@ -10,7 +14,7 @@ import {
   type PostStatus,
   type PostSummary,
 } from '@/api'
-import { formatPostTime, postStatusLabel } from '@/utils/posts'
+import { formatPostTime, postStatusLabel, postStatusTone } from '@/utils/posts'
 
 const posts = ref<PostSummary[]>([])
 const nextCursor = ref<string | null>(null)
@@ -159,13 +163,13 @@ onMounted(() => {
       </UButton>
     </form>
 
-    <div v-if="error" class="alert" role="alert">{{ error }}</div>
-    <div v-if="notice" class="notice" role="status">{{ notice }}</div>
+    <UAlert v-if="error" variant="error" class="panel-alert">{{ error }}</UAlert>
+    <UAlert v-if="notice" variant="info" class="panel-alert">{{ notice }}</UAlert>
 
-    <div v-if="loading" class="loading">正在加载帖子…</div>
+    <ULoading v-if="loading" text="正在加载帖子…" />
     <template v-else>
       <div v-if="posts.length" class="table-scroll">
-        <table>
+        <table class="data-table moderation-table">
           <thead>
             <tr>
               <th>帖子</th>
@@ -194,12 +198,12 @@ onMounted(() => {
               <td class="cell-category">{{ post.category.name }}</td>
               <td>
                 <div class="badges">
-                  <span class="status-badge" :class="`status-badge--${post.status}`">
+                  <UBadge :tone="postStatusTone(post.status)">
                     {{ postStatusLabel(post.status) }}
-                  </span>
-                  <span v-if="post.pinned" class="tag tag--pin">置顶</span>
-                  <span v-if="post.featured" class="tag tag--featured">精华</span>
-                  <span v-if="post.comments_locked" class="tag">锁定</span>
+                  </UBadge>
+                  <UBadge v-if="post.pinned" tone="danger">置顶</UBadge>
+                  <UBadge v-if="post.featured" tone="warning">精华</UBadge>
+                  <UBadge v-if="post.comments_locked">锁定</UBadge>
                 </div>
               </td>
               <td>{{ post.comment_count }}</td>
@@ -287,7 +291,7 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
-      <p v-else class="empty">没有符合筛选条件的帖子。</p>
+      <UEmptyState v-else plain description="没有符合筛选条件的帖子。" />
 
       <div v-if="nextCursor" class="load-more">
         <UButton outline :disabled="loadingMore" @click="load(false)">
@@ -327,67 +331,17 @@ onMounted(() => {
   border-color: var(--accent);
 }
 
-.filter-error,
-.alert,
-.notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 13px;
+.panel-alert {
   margin: 10px 0;
 }
 
-.alert {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-.notice {
-  background: var(--accent-10);
-  color: var(--accent);
-}
-
-.loading,
-.empty {
-  padding: 24px 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
-}
-
-.table-scroll {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
+.moderation-table {
   min-width: 900px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-th,
-td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: top;
-  color: var(--text);
-}
-
-th {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .cell-title {
   min-width: 180px;
   max-width: 280px;
-}
-
-.cell-title a {
-  font-weight: 600;
 }
 
 .cell-note {
@@ -414,56 +368,7 @@ th {
   gap: 4px;
 }
 
-.status-badge,
-.tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.status-badge--published {
-  background: rgba(16, 185, 129, 0.12);
-  color: #10b981;
-}
-
-.status-badge--hidden {
-  background: rgba(245, 158, 11, 0.14);
-  color: #f59e0b;
-}
-
-.status-badge--deleted {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-
-.tag {
-  background: var(--accent-10);
-  color: var(--accent);
-}
-
-.tag--pin {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-
-.tag--featured {
-  background: rgba(245, 158, 11, 0.14);
-  color: #f59e0b;
-}
-
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.moderation-table .row-actions {
   min-width: 260px;
-}
-
-.load-more {
-  display: flex;
-  justify-content: center;
-  padding: 14px 0 4px;
 }
 </style>

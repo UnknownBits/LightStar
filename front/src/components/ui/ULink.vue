@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, withDefaults } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { createNamespace } from '@/utils/com-factory'
 
 const props = withDefaults(defineProps<{
-  to?: string
+  to?: RouteLocationRaw
   href?: string
   type?: 'primary' | 'muted'
 }>(), {
@@ -13,11 +13,11 @@ const props = withDefaults(defineProps<{
 
 const bem = createNamespace('link')
 const classes = computed(() => bem(undefined, { [props.type]: true }))
-const target = computed(() => props.to ?? props.href ?? '#')
+const target = computed(() => props.href ?? '#')
 </script>
 
 <template>
-  <RouterLink v-if="props.to" :to="target" :class="classes">
+  <RouterLink v-if="props.to" :to="props.to" :class="classes">
     <slot />
   </RouterLink>
   <a v-else :href="target" :class="classes">

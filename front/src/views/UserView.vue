@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import Card from '@/components/ui/Card.vue'
+import UButton from '@/components/ui/UButton.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import { ApiError, api, type UserProfile } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -51,23 +54,21 @@ watch(uid, () => void load(), { immediate: true })
 
 <template>
   <div class="profile-page">
-    <div class="profile-head">
-      <div>
-        <h1>用户主页</h1>
-        <p v-if="isSelf">这是你的公开名片，只有你能看到完整统计信息。</p>
-        <p v-else>查看 LightStar 社区成员的资料。</p>
-      </div>
-      <div class="profile-actions">
+    <PageHeader title="用户主页">
+      <template #description>
+        {{ isSelf ? '这是你的公开名片，只有你能看到完整统计信息。' : '查看 LightStar 社区成员的资料。' }}
+      </template>
+      <template #actions>
         <UButton v-if="isSelf" size="small" outline @click="auth.loadMe()">刷新统计</UButton>
         <ULink :to="isSelf ? '/posts/mine' : `/posts?author=${uid}`">
           {{ isSelf ? '我的帖子 →' : 'TA 的帖子 →' }}
         </ULink>
         <ULink v-if="isSelf" to="/account">编辑资料 →</ULink>
         <ULink to="/console">返回控制台 →</ULink>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
-    <div v-if="error" class="alert" role="alert">{{ error }}</div>
+    <UAlert v-if="error" variant="error">{{ error }}</UAlert>
 
     <div v-if="profile" class="profile-grid">
       <Card class="profile-card">
@@ -119,24 +120,17 @@ watch(uid, () => void load(), { immediate: true })
       </Card>
     </div>
 
-    <div v-else-if="loading" class="loading">正在加载用户资料…</div>
+    <ULoading v-else-if="loading" text="正在加载用户资料…" />
   </div>
 </template>
 
 <style scoped>
-.profile-page { max-width: 960px; margin: 0 auto; }
-.profile-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-.profile-head h1 { font-size: 28px; }
-.profile-head p { margin-top: 4px; color: var(--text-muted); font-size: 14px; }
-.profile-actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
-  margin-bottom: 12px;
+.profile-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
 }
 
 .profile-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); gap: 16px; }
@@ -166,10 +160,7 @@ watch(uid, () => void load(), { immediate: true })
 .stat span { color: var(--text-muted); font-size: 12px; }
 .stat strong { color: var(--text); font-size: 22px; }
 
-.loading { color: var(--text-muted); font-size: 14px; }
-
 @media (max-width: 760px) {
-  .profile-head { flex-direction: column; align-items: flex-start; }
   .profile-grid { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr; }
 }

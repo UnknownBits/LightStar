@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UBadge from '@/components/ui/UBadge.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import UField from '@/components/ui/UField.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import { ApiError, api, type PostCategory } from '@/api'
 
 const categories = ref<PostCategory[]>([])
@@ -174,12 +179,11 @@ onMounted(() => {
         slug 用于链接与筛选，创建后不可修改；停用板块不会隐藏已有帖子，只是不再允许新发帖或迁入。
         「额外权限要求」留空表示仅需 post:create，例如公告板块可填写 post:announce。
       </p>
-      <div v-if="error" class="alert" role="alert">{{ error }}</div>
-      <div v-if="notice" class="notice" role="status">{{ notice }}</div>
+      <UAlert v-if="error" variant="error" class="panel-alert">{{ error }}</UAlert>
+      <UAlert v-if="notice" variant="info" class="panel-alert">{{ notice }}</UAlert>
 
       <form class="category-grid" @submit.prevent="createCategory">
-        <div class="field">
-          <label for="cat-slug">slug</label>
+        <UField label="slug" for-id="cat-slug">
           <input
             id="cat-slug"
             v-model="createForm.slug"
@@ -188,9 +192,8 @@ onMounted(() => {
             placeholder="例如 event"
             :disabled="creating"
           >
-        </div>
-        <div class="field">
-          <label for="cat-name">名称</label>
+        </UField>
+        <UField label="名称" for-id="cat-name">
           <input
             id="cat-name"
             v-model="createForm.name"
@@ -199,9 +202,8 @@ onMounted(() => {
             placeholder="板块名称"
             :disabled="creating"
           >
-        </div>
-        <div class="field">
-          <label for="cat-icon">图标（最多 16 字）</label>
+        </UField>
+        <UField label="图标（最多 16 字）" for-id="cat-icon">
           <input
             id="cat-icon"
             v-model="createForm.icon"
@@ -210,18 +212,16 @@ onMounted(() => {
             placeholder="例如 🎉"
             :disabled="creating"
           >
-        </div>
-        <div class="field">
-          <label for="cat-sort">排序值（越小越靠前）</label>
+        </UField>
+        <UField label="排序值（越小越靠前）" for-id="cat-sort">
           <input
             id="cat-sort"
             v-model.number="createForm.sort_order"
             type="number"
             :disabled="creating"
           >
-        </div>
-        <div class="field field--wide">
-          <label for="cat-desc">说明（最多 200 字）</label>
+        </UField>
+        <UField label="说明（最多 200 字）" for-id="cat-desc" class="field--wide">
           <input
             id="cat-desc"
             v-model="createForm.description"
@@ -230,9 +230,8 @@ onMounted(() => {
             placeholder="板块说明"
             :disabled="creating"
           >
-        </div>
-        <div class="field">
-          <label for="cat-perm">额外权限要求（可选）</label>
+        </UField>
+        <UField label="额外权限要求" for-id="cat-perm" optional>
           <input
             id="cat-perm"
             v-model="createForm.required_permission"
@@ -241,14 +240,13 @@ onMounted(() => {
             placeholder="留空表示仅需 post:create"
             :disabled="creating"
           >
-        </div>
-        <div class="field">
-          <label>初始状态</label>
+        </UField>
+        <UField label="初始状态">
           <label class="switch-line">
             <input v-model="createForm.is_active" type="checkbox" :disabled="creating">
             <span>{{ createForm.is_active ? '启用' : '停用' }}</span>
           </label>
-        </div>
+        </UField>
         <div class="field--actions">
           <UButton size="small" native-type="submit" :disabled="creating || loading">
             {{ creating ? '创建中…' : '创建板块' }}
@@ -264,43 +262,60 @@ onMounted(() => {
           class="category-grid"
           @submit.prevent="saveEdit(category)"
         >
-          <div class="field">
-            <label>slug（不可修改）</label>
-            <input :value="category.slug" type="text" disabled>
-          </div>
-          <div class="field">
-            <label>名称</label>
-            <input v-model="editForm.name" type="text" maxlength="30" :disabled="savingEdit">
-          </div>
-          <div class="field">
-            <label>图标（最多 16 字）</label>
-            <input v-model="editForm.icon" type="text" maxlength="16" :disabled="savingEdit">
-          </div>
-          <div class="field">
-            <label>排序值（越小越靠前）</label>
-            <input v-model.number="editForm.sort_order" type="number" :disabled="savingEdit">
-          </div>
-          <div class="field field--wide">
-            <label>说明（最多 200 字）</label>
-            <input v-model="editForm.description" type="text" maxlength="200" :disabled="savingEdit">
-          </div>
-          <div class="field">
-            <label>额外权限要求（留空表示无）</label>
+          <UField label="slug（不可修改）" for-id="edit-cat-slug">
+            <input id="edit-cat-slug" :value="category.slug" type="text" disabled>
+          </UField>
+          <UField label="名称" for-id="edit-cat-name">
             <input
+              id="edit-cat-name"
+              v-model="editForm.name"
+              type="text"
+              maxlength="30"
+              :disabled="savingEdit"
+            >
+          </UField>
+          <UField label="图标（最多 16 字）" for-id="edit-cat-icon">
+            <input
+              id="edit-cat-icon"
+              v-model="editForm.icon"
+              type="text"
+              maxlength="16"
+              :disabled="savingEdit"
+            >
+          </UField>
+          <UField label="排序值（越小越靠前）" for-id="edit-cat-sort">
+            <input
+              id="edit-cat-sort"
+              v-model.number="editForm.sort_order"
+              type="number"
+              :disabled="savingEdit"
+            >
+          </UField>
+          <UField label="说明（最多 200 字）" for-id="edit-cat-desc" class="field--wide">
+            <input
+              id="edit-cat-desc"
+              v-model="editForm.description"
+              type="text"
+              maxlength="200"
+              :disabled="savingEdit"
+            >
+          </UField>
+          <UField label="额外权限要求（留空表示无）" for-id="edit-cat-perm">
+            <input
+              id="edit-cat-perm"
               v-model="editForm.required_permission"
               type="text"
               list="post-category-permissions"
               placeholder="留空表示仅需 post:create"
               :disabled="savingEdit"
             >
-          </div>
-          <div class="field">
-            <label>状态</label>
+          </UField>
+          <UField label="状态">
             <label class="switch-line">
               <input v-model="editForm.is_active" type="checkbox" :disabled="savingEdit">
               <span>{{ editForm.is_active ? '启用' : '停用' }}</span>
             </label>
-          </div>
+          </UField>
           <div class="field--actions">
             <UButton size="small" native-type="submit" :disabled="savingEdit">
               {{ savingEdit ? '保存中…' : '保存修改' }}
@@ -320,61 +335,61 @@ onMounted(() => {
     </datalist>
 
     <Card title="全部板块" icon="🗂️">
-      <div v-if="loading" class="loading">正在加载板块…</div>
-      <div v-else class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>板块</th>
-              <th>说明</th>
-              <th>额外权限</th>
-              <th>排序</th>
-              <th>状态</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="category in categories" :key="category.id">
-              <td class="cell-name">
-                <strong>{{ category.icon }} {{ category.name }}</strong>
-                <small>{{ category.slug }}</small>
-              </td>
-              <td class="cell-desc">{{ category.description || '—' }}</td>
-              <td>
-                <code v-if="category.required_permission">
-                  {{ category.required_permission }}
-                </code>
-                <span v-else>—</span>
-              </td>
-              <td>{{ category.sort_order }}</td>
-              <td>
-                <span
-                  class="status-badge"
-                  :class="category.is_active ? 'status-badge--active' : 'status-badge--disabled'"
-                >
-                  {{ category.is_active ? '启用' : '停用' }}
-                </span>
-              </td>
-              <td>
-                <div class="row-actions">
-                  <UButton size="small" outline :disabled="savingEdit" @click="startEdit(category)">
-                    编辑
-                  </UButton>
-                  <UButton
-                    size="small"
-                    :type="category.is_active ? 'warning' : 'success'"
-                    outline
-                    :disabled="togglingId === category.id"
-                    @click="toggleActive(category)"
-                  >
-                    {{ category.is_active ? '停用' : '启用' }}
-                  </UButton>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <ULoading v-if="loading" text="正在加载板块…" />
+      <template v-else>
+        <div v-if="categories.length" class="table-scroll">
+          <table class="data-table category-table">
+            <thead>
+              <tr>
+                <th>板块</th>
+                <th>说明</th>
+                <th>额外权限</th>
+                <th>排序</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="category in categories" :key="category.id">
+                <td class="cell-name">
+                  <strong>{{ category.icon }} {{ category.name }}</strong>
+                  <small>{{ category.slug }}</small>
+                </td>
+                <td class="cell-desc">{{ category.description || '—' }}</td>
+                <td>
+                  <code v-if="category.required_permission">
+                    {{ category.required_permission }}
+                  </code>
+                  <span v-else>—</span>
+                </td>
+                <td>{{ category.sort_order }}</td>
+                <td>
+                  <UBadge :tone="category.is_active ? 'success' : 'danger'">
+                    {{ category.is_active ? '启用' : '停用' }}
+                  </UBadge>
+                </td>
+                <td>
+                  <div class="row-actions">
+                    <UButton size="small" outline :disabled="savingEdit" @click="startEdit(category)">
+                      编辑
+                    </UButton>
+                    <UButton
+                      size="small"
+                      :type="category.is_active ? 'warning' : 'success'"
+                      outline
+                      :disabled="togglingId === category.id"
+                      @click="toggleActive(category)"
+                    >
+                      {{ category.is_active ? '停用' : '启用' }}
+                    </UButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <UEmptyState v-else plain description="暂无板块。" />
+      </template>
     </Card>
   </div>
 </template>
@@ -390,22 +405,8 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.alert,
-.notice {
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 13px;
+.panel-alert {
   margin: 10px 0;
-}
-
-.alert {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-.notice {
-  background: var(--accent-10);
-  color: var(--accent);
 }
 
 .category-grid {
@@ -415,40 +416,8 @@ onMounted(() => {
   margin-top: 14px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .field--wide {
   grid-column: 1 / -1;
-}
-
-.field label {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.field input:not([type='checkbox']) {
-  width: 100%;
-  padding: 9px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  outline: 0;
-}
-
-.field input:not([type='checkbox']):focus {
-  border-color: var(--accent);
-}
-
-.field input:disabled {
-  opacity: 0.65;
 }
 
 .switch-line {
@@ -479,38 +448,8 @@ onMounted(() => {
   gap: 8px;
 }
 
-.loading {
-  padding: 24px 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
-}
-
-.table-scroll {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
+.category-table {
   min-width: 720px;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-th,
-td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: middle;
-  color: var(--text);
-}
-
-th {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .cell-name {
@@ -537,31 +476,6 @@ code {
   border-radius: 6px;
   background: var(--surface-strong);
   font-size: 12px;
-}
-
-.status-badge {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.status-badge--active {
-  background: rgba(16, 185, 129, 0.12);
-  color: #10b981;
-}
-
-.status-badge--disabled {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-
-.row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 @media (max-width: 720px) {

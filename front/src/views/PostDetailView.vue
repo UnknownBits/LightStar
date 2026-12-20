@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UBadge from '@/components/ui/UBadge.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import MarkdownContent from '@/components/posts/MarkdownContent.vue'
 import {
   ApiError,
@@ -12,7 +16,7 @@ import {
   type PostDetail,
 } from '@/api'
 import { useAuthStore } from '@/stores/auth'
-import { formatPostTime, postStatusLabel } from '@/utils/posts'
+import { formatPostTime, postStatusLabel, postStatusTone } from '@/utils/posts'
 
 const route = useRoute()
 const router = useRouter()
@@ -213,30 +217,23 @@ watch(
       <ULink to="/posts">← 返回帖子列表</ULink>
     </div>
 
-    <div v-if="error" class="alert alert--error" role="alert">{{ error }}</div>
-    <div v-else-if="loading" class="loading">正在加载帖子…</div>
+    <UAlert v-if="error" variant="error">{{ error }}</UAlert>
+    <ULoading v-else-if="loading" text="正在加载帖子…" />
 
     <template v-else-if="post">
       <article class="post-article">
         <header class="post-header">
           <div class="post-badges">
-            <RouterLink
-              class="badge badge--category"
-              :to="{ name: 'posts', query: { category: post.category.slug } }"
-            >
+            <UBadge :to="{ name: 'posts', query: { category: post.category.slug } }">
               <span aria-hidden="true">{{ post.category.icon }}</span>
               {{ post.category.name }}
-            </RouterLink>
-            <span v-if="post.pinned" class="badge badge--pin">置顶</span>
-            <span v-if="post.featured" class="badge badge--featured">精华</span>
-            <span v-if="post.comments_locked" class="badge">评论已锁定</span>
-            <span
-              v-if="post.status !== 'published'"
-              class="badge"
-              :class="`badge--${post.status}`"
-            >
+            </UBadge>
+            <UBadge v-if="post.pinned" tone="danger">置顶</UBadge>
+            <UBadge v-if="post.featured" tone="warning">精华</UBadge>
+            <UBadge v-if="post.comments_locked">评论已锁定</UBadge>
+            <UBadge v-if="post.status !== 'published'" :tone="postStatusTone(post.status)">
               {{ postStatusLabel(post.status) }}
-            </span>
+            </UBadge>
           </div>
 
           <h1>{{ post.title }}</h1>
@@ -244,9 +241,9 @@ watch(
           <div class="post-meta">
             <span>
               作者：
-              <RouterLink v-if="post.author.id" :to="`/user/${post.author.id}`">
+              <ULink v-if="post.author.id" :to="`/user/${post.author.id}`" type="muted">
                 {{ post.author.display_name }}
-              </RouterLink>
+              </ULink>
               <span v-else>{{ post.author.display_name }}</span>
             </span>
             <span>发布于 {{ formatPostTime(post.created_at) }}</span>
@@ -260,8 +257,8 @@ watch(
         <div v-if="post.moderation_note" class="moderation-note">
           <strong>版主处理说明：</strong>{{ post.moderation_note }}
         </div>
-        <div v-if="notice" class="notice" role="status">{{ notice }}</div>
-        <div v-if="actionError" class="alert alert--error" role="alert">{{ actionError }}</div>
+        <UAlert v-if="notice" variant="info">{{ notice }}</UAlert>
+        <UAlert v-if="actionError" variant="error">{{ actionError }}</UAlert>
 
         <div
           v-if="capabilities.can_edit || capabilities.can_delete"
@@ -358,9 +355,9 @@ watch(
           <small v-if="post.comment_count">（{{ post.comment_count }}）</small>
         </h2>
 
-        <div v-if="commentError" class="alert alert--error" role="alert">{{ commentError }}</div>
+        <UAlert v-if="commentError" variant="error">{{ commentError }}</UAlert>
 
-        <div v-if="commentsLoading" class="loading">正在加载评论…</div>
+        <ULoading v-if="commentsLoading" text="正在加载评论…" />
         <template v-else>
           <div v-if="comments.length" class="comment-list">
             <article
@@ -380,9 +377,9 @@ watch(
                   <span v-else>{{ comment.author.display_name }}</span>
                 </span>
                 <span class="comment-time">{{ formatPostTime(comment.created_at) }}</span>
-                <span v-if="comment.status !== 'published'" class="comment-status">
+                <UBadge v-if="comment.status !== 'published'" tone="warning">
                   {{ postStatusLabel(comment.status) }}
-                </span>
+                </UBadge>
               </div>
               <p class="comment-body">{{ comment.content }}</p>
               <div v-if="comment.can_delete || comment.can_moderate" class="comment-actions">
@@ -411,7 +408,7 @@ watch(
               </div>
             </article>
           </div>
-          <p v-else class="comments-empty">还没有评论，来抢沙发吧。</p>
+          <UEmptyState v-else plain description="还没有评论，来抢沙发吧。" />
         </template>
 
         <div class="comment-form">
@@ -435,9 +432,9 @@ watch(
           </template>
           <p v-else-if="!auth.isAuthenticated" class="comment-hint">
             登录后即可参与评论。
-            <RouterLink :to="{ name: 'login', query: { redirect: route.fullPath } }">
+            <ULink :to="{ name: 'login', query: { redirect: route.fullPath } }">
               去登录 →
-            </RouterLink>
+            </ULink>
           </p>
           <p v-else-if="post.comments_locked" class="comment-hint">评论已锁定，暂时无法发表评论。</p>
           <p v-else-if="post.status !== 'published'" class="comment-hint">
@@ -486,40 +483,6 @@ watch(
   gap: 6px;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.badge--pin {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-
-.badge--featured {
-  background: rgba(245, 158, 11, 0.14);
-  color: #f59e0b;
-}
-
-.badge--hidden {
-  background: rgba(245, 158, 11, 0.14);
-  color: #f59e0b;
-}
-
-.badge--deleted {
-  background: rgba(239, 68, 68, 0.12);
-  color: #ef4444;
-}
-
 .post-header h1 {
   font-size: clamp(24px, 4vw, 32px);
   line-height: 1.3;
@@ -533,40 +496,13 @@ watch(
   font-size: 12px;
 }
 
-.post-meta a {
-  color: var(--text-muted);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.post-meta a:hover {
-  color: var(--accent);
-}
-
 .moderation-note {
   padding: 10px 14px;
-  border-left: 3px solid #f59e0b;
+  border-left: 3px solid var(--warning);
   border-radius: 0 8px 8px 0;
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--warning-10);
   color: var(--text);
   font-size: 13px;
-}
-
-.notice,
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 13px;
-}
-
-.notice {
-  background: var(--accent-10);
-  color: var(--accent);
-}
-
-.alert--error {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
 }
 
 .post-actions {
@@ -685,14 +621,6 @@ watch(
   color: var(--text-muted);
 }
 
-.comment-status {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: rgba(245, 158, 11, 0.14);
-  color: #f59e0b;
-  font-weight: 600;
-}
-
 .comment-body {
   color: var(--text);
   font-size: 14px;
@@ -705,12 +633,6 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.comments-empty {
-  padding: 18px 0;
-  font-size: 13px;
-  text-align: center;
 }
 
 .comment-form {
@@ -748,13 +670,6 @@ watch(
 
 .comment-hint {
   font-size: 13px;
-}
-
-.loading {
-  padding: 32px 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
 }
 
 @media (max-width: 640px) {

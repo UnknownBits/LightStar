@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UBadge from '@/components/ui/UBadge.vue'
+import Card from '@/components/ui/Card.vue'
+import UButton from '@/components/ui/UButton.vue'
+import ULink from '@/components/ui/ULink.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
 import { ApiError, api, type PublicUser } from '@/api'
 import { useAuthStore } from '@/stores/auth'
-import { accountStatusLabel } from '@/utils/account-status'
+import { accountStatusLabel, accountStatusTone } from '@/utils/account-status'
 
 const auth = useAuthStore()
 type ViewKey =
@@ -176,20 +179,18 @@ onMounted(() => {
       </aside>
 
       <main class="console-main">
-        <div class="console__head">
-          <div>
-            <h1>{{ viewMeta.title }}</h1>
-            <p>{{ viewMeta.subtitle }}</p>
-          </div>
-          <div class="console__actions">
-            <UButton size="small" outline @click="sidebarCollapsed = !sidebarCollapsed">
-              {{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}
-            </UButton>
-            <ULink to="/account">我的账户 →</ULink>
-          </div>
-        </div>
+        <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle">
+          <template #actions>
+            <div class="console__actions">
+              <UButton size="small" outline @click="sidebarCollapsed = !sidebarCollapsed">
+                {{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}
+              </UButton>
+              <ULink to="/account">我的账户 →</ULink>
+            </div>
+          </template>
+        </PageHeader>
 
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <UAlert v-if="error" variant="error" class="console__alert">{{ error }}</UAlert>
 
         <template v-if="activeView === 'overview'">
           <div v-if="auth.can('user:read')" class="stats-grid">
@@ -271,7 +272,7 @@ onMounted(() => {
 
         <template v-else-if="activeView === 'users'">
           <Card title="用户列表" icon="👥" class="user-card">
-            <div class="toolbar">
+            <div class="list-toolbar toolbar">
               <p>
                 共 {{ userCount }} 位用户
                 <span v-if="unverifiedCount"> · {{ unverifiedCount }} 位未验证</span>
@@ -279,7 +280,7 @@ onMounted(() => {
               <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
             </div>
             <div class="table-scroll">
-              <table>
+              <table class="data-table users-table">
                 <thead>
                   <tr>
                     <th>用户</th>
@@ -294,9 +295,9 @@ onMounted(() => {
                     <td class="cell-name"><ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink></td>
                     <td class="cell-email" :title="row.email">{{ row.email ?? '—' }}</td>
                     <td>
-                      <span class="status-badge" :class="`status-badge--${row.status}`">
+                      <UBadge :tone="accountStatusTone(row.status)">
                         {{ accountStatusLabel(row.status) }}
-                      </span>
+                      </UBadge>
                     </td>
                     <td class="cell-date">{{ formatDate(row.created_at) }}</td>
                     <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
@@ -389,7 +390,7 @@ onMounted(() => {
   height: 34px;
   flex: 0 0 34px;
   border-radius: 50%;
-  background: #10b981;
+  background: var(--success);
   color: #fff;
   font-size: 13px;
   font-weight: 700;
@@ -398,19 +399,8 @@ onMounted(() => {
 .sidebar__profile small { display: block; color: var(--text-muted); font-size: 11px; }
 
 .console-main { flex: 1; min-width: 0; padding: 24px 28px 40px; }
-.console__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-.console__head h1 { font-size: 26px; }
-.console__head p { margin-top: 4px; }
+.console__alert { margin-bottom: 12px; }
 .console__actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
-  margin-bottom: 12px;
-}
 
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 .stat__icon {
@@ -419,8 +409,8 @@ onMounted(() => {
   background: var(--accent-10); color: var(--accent);
 }
 .stat__icon svg { width: 18px; height: 18px; }
-.stat__icon--success { color: #10b981; background: rgba(16, 185, 129, .12); }
-.stat__icon--warning { color: #f59e0b; background: rgba(245, 158, 11, .12); }
+.stat__icon--success { color: var(--success); background: var(--success-10); }
+.stat__icon--warning { color: var(--warning); background: var(--warning-10); }
 .stat__label { color: var(--text); font-size: 13px; font-weight: 600; }
 .stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
 
@@ -444,27 +434,13 @@ onMounted(() => {
 .quick { display: flex; flex-direction: column; gap: 8px; }
 
 .user-card { width: 100%; }
-.toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.table-scroll { overflow-x: auto; }
-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13px; }
-th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text); }
-th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.console-main .page-header { margin-bottom: 18px; }
+.toolbar { margin-bottom: 12px; }
+.users-table { min-width: 560px; }
 .cell-name { white-space: nowrap; }
 .cell-email { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-date { white-space: nowrap; }
 .intro { font-size: 13px; }
-
-.status-badge {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.status-badge--active { background: rgba(16, 185, 129, .12); color: #10b981; }
-.status-badge--unverified { background: rgba(245, 158, 11, .14); color: #f59e0b; }
-.status-badge--disabled { background: rgba(239, 68, 68, .12); color: #ef4444; }
 
 @media (max-width: 900px) {
   .overview-grid { grid-template-columns: 1fr; }

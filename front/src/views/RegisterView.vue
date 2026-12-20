@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UField from '@/components/ui/UField.vue'
+import ULink from '@/components/ui/ULink.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -72,10 +74,9 @@ async function onSubmit() {
   <div class="auth">
     <Card title="注册 LightStar 账号" icon="✨">
       <form class="auth__form" @submit.prevent="onSubmit">
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <UAlert v-if="error" variant="error">{{ error }}</UAlert>
 
-        <div class="field">
-          <label for="reg-email">邮箱</label>
+        <UField label="邮箱" for-id="reg-email">
           <input
             id="reg-email"
             v-model="email"
@@ -85,10 +86,9 @@ async function onSubmit() {
             :disabled="submitting"
             required
           >
-        </div>
+        </UField>
 
-        <div class="field">
-          <label for="reg-name">昵称 <span class="optional">可选</span></label>
+        <UField label="昵称" for-id="reg-name" optional>
           <input
             id="reg-name"
             v-model="displayName"
@@ -98,10 +98,9 @@ async function onSubmit() {
             placeholder="怎么称呼你"
             :disabled="submitting"
           >
-        </div>
+        </UField>
 
-        <div class="field">
-          <label for="reg-password">密码</label>
+        <UField label="密码" for-id="reg-password">
           <input
             id="reg-password"
             v-model="password"
@@ -120,10 +119,9 @@ async function onSubmit() {
             />
             <span class="meter-label">{{ strength.label }}</span>
           </div>
-        </div>
+        </UField>
 
-        <div class="field">
-          <label for="reg-confirm">确认密码</label>
+        <UField label="确认密码" for-id="reg-confirm">
           <input
             id="reg-confirm"
             v-model="confirm"
@@ -133,7 +131,7 @@ async function onSubmit() {
             :disabled="submitting"
             required
           >
-        </div>
+        </UField>
 
         <UButton size="large" native-type="submit" block :disabled="submitting">
           {{ submitting ? '创建中…' : '创建账号' }}
@@ -164,41 +162,6 @@ async function onSubmit() {
   gap: 16px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field label {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.field input {
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  outline: 0;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.field input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
-.optional {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .meter {
   display: flex;
   align-items: center;
@@ -221,14 +184,6 @@ async function onSubmit() {
   color: var(--text-muted);
   font-size: 11px;
   text-align: right;
-}
-
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
 }
 
 .auth p {

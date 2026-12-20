@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/UButton.vue'
-import ULink from '@/components/ULink.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
 import PostCard from '@/components/posts/PostCard.vue'
 import { ApiError, api, type PostSummary } from '@/api'
 
@@ -96,18 +99,21 @@ const features = [
         <div class="latest-body">
           <p class="latest-sub">看看社区最近在讨论什么，游客也能直接阅读。</p>
 
-          <div v-if="latestError" class="latest-error" role="alert">
+          <UAlert v-if="latestError" variant="error">
             <span>{{ latestError }}</span>
-            <UButton size="small" outline @click="loadLatest">重试</UButton>
-          </div>
-          <div v-else-if="latestLoading" class="latest-loading">正在加载最新帖子…</div>
-          <div v-else-if="latestPosts.length" class="latest-list">
+            <template #action>
+              <UButton size="small" outline @click="loadLatest">重试</UButton>
+            </template>
+          </UAlert>
+          <ULoading v-else-if="latestLoading" text="正在加载最新帖子…" />
+          <div v-else-if="latestPosts.length" class="post-list">
             <PostCard v-for="post in latestPosts" :key="post.id" :post="post" />
           </div>
-          <div v-else class="latest-empty">
-            <p>还没有公开帖子，登录后发布第一篇吧。</p>
-            <ULink to="/posts/new">去发帖 →</ULink>
-          </div>
+          <UEmptyState v-else description="还没有公开帖子，登录后发布第一篇吧。">
+            <template #action>
+              <ULink to="/posts/new">去发帖 →</ULink>
+            </template>
+          </UEmptyState>
         </div>
       </Card>
     </section>
@@ -267,41 +273,6 @@ const features = [
 
 .latest-sub {
   color: var(--text-muted);
-  font-size: 13px;
-}
-
-.latest-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.latest-loading,
-.latest-empty {
-  padding: 28px 16px;
-  color: var(--text-muted);
-  font-size: 14px;
-  text-align: center;
-}
-
-.latest-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  border: 1px dashed var(--border);
-  border-radius: 14px;
-}
-
-.latest-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
   font-size: 13px;
 }
 
