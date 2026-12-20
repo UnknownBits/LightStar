@@ -166,18 +166,62 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(rp_id = %cfg.rp_id, rp_origin = %cfg.rp_origin, "WebAuthn 依赖方配置");
 
     // ConnectInfo 提供 TCP 对端地址，供登录限流在缺少 X-Forwarded-For 时兜底。
+    // 优雅退出分两段：收到 Ctrl-C / SIGTERM 前不设总时长上限；收到信号后
+    // 最多再等 8 秒让在途请求完成（compose 给 10 秒退出宽限，留 2 秒余量）。
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+
     let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal());
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()));
 
-    // compose 给 10 秒退出宽限；这里留 2 秒余量，避免被 SIGKILL。
-    match tokio::time::timeout(Duration::from_secs(8), server).await {
-        Ok(result) => result?,
-        Err(_) => tracing::warn!("优雅退出超时（8 秒），仍有在途请求未完成"),
-    }
+    serve_until_shutdown(server, shutdown_rx, Duration::from_secs(8)).await?;
     Ok(())
+}
+
+/// 等待退出信号置位（收到 Ctrl-C / SIGTERM 后调用方发送 `true`）。
+async fn wait_for_shutdown(mut rx: tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow_and_update() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            // 信号任务异常退出：不再触发退出，避免服务被误停。
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// 运行 HTTP 服务直到它自行结束；收到退出信号后最多再等待 `drain_grace` 让在途请求完成。
+async fn serve_until_shutdown(
+    server: impl std::future::IntoFuture<Output = std::io::Result<()>>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    drain_grace: Duration,
+) -> std::io::Result<()> {
+    let server = server.into_future();
+    tokio::pin!(server);
+
+    let drain_timeout = async move {
+        wait_for_shutdown(shutdown_rx).await;
+        tokio::time::sleep(drain_grace).await;
+    };
+    tokio::pin!(drain_timeout);
+
+    tokio::select! {
+        result = &mut server => result,
+        _ = &mut drain_timeout => {
+            tracing::warn!(
+                grace_secs = drain_grace.as_secs(),
+                "优雅退出超时，仍有在途请求未完成"
+            );
+            Ok(())
+        }
+    }
 }
 
 /// 等待 Ctrl-C 或 SIGTERM，随后停止接收新连接并等待在途请求完成。
@@ -218,6 +262,8 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use super::{serve_until_shutdown, Duration};
+
     /// `.env.example` 必须能被 dotenvy 解析：含空格的值要加引号，
     /// 否则真实 `.env` 会从该行开始静默截断（例如 RP_NAME）。
     #[test]
@@ -231,5 +277,51 @@ mod tests {
             entries.iter().any(|(key, _)| key == "DATABASE_URL"),
             "示例配置应包含 DATABASE_URL"
         );
+    }
+
+    #[tokio::test]
+    async fn server_keeps_running_without_shutdown_signal() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let server = std::future::pending::<std::io::Result<()>>();
+        let result = tokio::time::timeout(
+            Duration::from_millis(150),
+            serve_until_shutdown(server, rx, Duration::from_millis(30)),
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "未收到退出信号时，服务不应因宽限计时提前退出"
+        );
+    }
+
+    #[tokio::test]
+    async fn shutdown_drain_waits_grace_before_timing_out() {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let _ = tx.send(true);
+        });
+
+        let started = std::time::Instant::now();
+        let server = std::future::pending::<std::io::Result<()>>();
+        let result = serve_until_shutdown(server, rx, Duration::from_millis(60)).await;
+        assert!(result.is_ok());
+        assert!(
+            started.elapsed() >= Duration::from_millis(60),
+            "收到退出信号后应等待在途请求宽限期"
+        );
+    }
+
+    #[tokio::test]
+    async fn server_result_is_returned_before_drain_timeout() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let server = async { Ok(()) };
+        let result = tokio::time::timeout(
+            Duration::from_millis(200),
+            serve_until_shutdown(server, rx, Duration::from_secs(8)),
+        )
+        .await
+        .expect("服务自行结束时不应等待宽限期");
+        assert!(result.is_ok());
     }
 }
