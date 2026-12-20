@@ -2,6 +2,8 @@ mod api;
 mod auth;
 mod bootstrap;
 mod config;
+mod content;
+mod content_limit;
 mod db;
 mod error;
 mod flow;
@@ -10,6 +12,9 @@ mod mailer;
 mod models;
 mod passkey;
 mod permissions;
+#[cfg(test)]
+mod post_tests;
+
 mod redis_conn;
 mod repo;
 mod routes;
@@ -122,11 +127,22 @@ async fn main() -> anyhow::Result<()> {
     };
     tracing::info!(backend = login_limiter.backend_name(), "登录失败限流已就绪");
 
+    // 帖子与评论写入限流与认证存储共用 Redis；未配置时退回进程内存。
+    let content_limiter = match &redis {
+        Some(conn) => content_limit::ContentLimiter::redis(conn.clone()),
+        None => content_limit::ContentLimiter::memory(),
+    };
+    tracing::info!(
+        backend = content_limiter.backend_name(),
+        "内容写入限流已就绪"
+    );
+
     let state = AppState {
         db,
         flows: Arc::new(flows),
         sessions: Arc::new(sessions),
         login_limiter,
+        content_limiter,
         cookie_secure: cfg.cookie_secure,
         mailer: Some(Arc::new(mailer::Mailer::new())),
         mail_settings_key,

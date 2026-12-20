@@ -8,6 +8,9 @@ mod authorization;
 mod mail;
 mod notes;
 mod passkeys;
+mod post_categories;
+mod post_comments;
+mod posts;
 mod users;
 
 pub use audit::*;
@@ -15,6 +18,9 @@ pub use authorization::*;
 pub use mail::*;
 pub use notes::*;
 pub use passkeys::*;
+pub use post_categories::*;
+pub use post_comments::*;
+pub use posts::*;
 pub use users::*;
 
 // 这些 sqlx 0.9 要求 SQL 来源是 &'static str 或被标记为已审计的动态字符串。

@@ -34,7 +34,12 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 是否具备任一管理能力（决定控制台入口是否显示）。 */
   const canManage = computed(
-    () => can('user:read') || can('mail:settings:read') || can('user:permission:update'),
+    () =>
+      can('user:read') ||
+      can('mail:settings:read') ||
+      can('user:permission:update') ||
+      can('post:moderate') ||
+      can('post:category:manage'),
   )
 
   function cancelPasskeyAutofill() {

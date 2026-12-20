@@ -10,6 +10,9 @@ mod misc;
 mod notes;
 mod passkeys;
 mod permissions;
+mod post_categories;
+mod post_comments;
+mod posts;
 
 pub use account::{
     delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
@@ -24,4 +27,13 @@ pub use passkeys::{
 pub use permissions::{
     catalog as permission_catalog, delete_user_overrides as clear_user_authorization,
     get_user as get_user_authorization, put_user as set_user_authorization,
+};
+pub use post_categories::{
+    create as create_post_category, list_admin as list_admin_post_categories,
+    list_public as list_post_categories, update as update_post_category,
+};
+pub use post_comments::{create_comment, delete_comment, list_comments, moderate_comment};
+pub use posts::{
+    create_post, delete_post, get_post, list_admin_posts, list_my_posts, list_posts, moderate_post,
+    update_post,
 };

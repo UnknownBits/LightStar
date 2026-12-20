@@ -59,6 +59,9 @@ watch(uid, () => void load(), { immediate: true })
       </div>
       <div class="profile-actions">
         <UButton v-if="isSelf" size="small" outline @click="auth.loadMe()">刷新统计</UButton>
+        <ULink :to="isSelf ? '/posts/mine' : `/posts?author=${uid}`">
+          {{ isSelf ? '我的帖子 →' : 'TA 的帖子 →' }}
+        </ULink>
         <ULink v-if="isSelf" to="/account">编辑资料 →</ULink>
         <ULink to="/console">返回控制台 →</ULink>
       </div>

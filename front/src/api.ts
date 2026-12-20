@@ -87,6 +87,113 @@ export interface PermissionCatalog {
   roles: RoleEntry[]
 }
 
+export type PostStatus = 'published' | 'hidden' | 'deleted'
+
+export interface PostCategoryBrief {
+  id: string
+  slug: string
+  name: string
+  icon: string
+}
+
+/** 帖子板块；`can_post` 是服务端按当前登录用户算出的发帖能力。 */
+export interface PostCategory extends PostCategoryBrief {
+  description: string
+  required_permission: string | null
+  sort_order: number
+  is_active: boolean
+  created_at?: string | null
+  updated_at?: string | null
+  can_post: boolean
+}
+
+export interface PostCategoryInput {
+  slug?: string
+  name: string
+  description?: string
+  icon?: string
+  /** `null` 表示清空额外权限要求；省略表示不修改（仅 PATCH）。 */
+  required_permission?: string | null
+  sort_order?: number
+  is_active?: boolean
+}
+
+/** 作者摘要：账户注销后 `id` 为 null，昵称为「已注销用户」。 */
+export interface PostAuthor {
+  id: string | null
+  display_name: string
+}
+
+export interface PostSummary {
+  id: string
+  title: string
+  excerpt: string
+  category: PostCategoryBrief
+  author: PostAuthor
+  status: PostStatus
+  pinned: boolean
+  featured: boolean
+  comments_locked: boolean
+  moderation_note: string | null
+  deleted_at: string | null
+  comment_count: number
+  created_at: string
+  updated_at: string
+  last_activity_at: string
+}
+
+export interface PostDetail extends PostSummary {
+  /** Markdown 原文（编辑时回填） */
+  content: string
+  /** 服务端按当前清洗规则实时渲染的 HTML */
+  content_html: string
+}
+
+export interface PostCapabilities {
+  can_edit: boolean
+  can_delete: boolean
+  can_moderate: boolean
+  can_comment: boolean
+}
+
+export interface PostResponse {
+  post: PostDetail
+  capabilities: PostCapabilities
+}
+
+export interface PostListResponse {
+  posts: PostSummary[]
+  next_cursor: string | null
+}
+
+export interface PostListParams {
+  category?: string
+  author?: string
+  sort?: 'latest' | 'active'
+  limit?: number
+  cursor?: string
+}
+
+export interface AdminPostListParams extends PostListParams {
+  status?: PostStatus
+}
+
+export interface PostComment {
+  id: string
+  post_id: string
+  author: PostAuthor
+  content: string
+  status: PostStatus
+  created_at: string
+  deleted_at: string | null
+  can_delete: boolean
+  can_moderate: boolean
+}
+
+export interface PostCommentListResponse {
+  comments: PostComment[]
+}
+
 /** 用户主页的公开资料。邮箱、密码状态、通行密钥数量都不对外展示。 */
 export interface UserProfile {
   id: string
@@ -155,6 +262,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 function post<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body })
+}
+
+function toQuery(params: object): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
 }
 
 export const api = {
@@ -233,6 +349,56 @@ export const api = {
     request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
       method: 'DELETE',
     }),
+
+  // ---------------------------------------------------------------- 帖子系统
+  postCategories: () => request<{ categories: PostCategory[] }>('/post-categories'),
+  adminPostCategories: () =>
+    request<{ categories: PostCategory[] }>('/admin/post-categories'),
+  createPostCategory: (payload: PostCategoryInput) =>
+    post<{ category: PostCategory }>('/admin/post-categories', payload),
+  updatePostCategory: (id: string, payload: Partial<PostCategoryInput>) =>
+    request<{ category: PostCategory }>(`/admin/post-categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  listPosts: (params: PostListParams = {}) =>
+    request<PostListResponse>(`/posts${toQuery({ ...params })}`),
+  listMyPosts: (params: Omit<PostListParams, 'category' | 'author'> = {}) =>
+    request<PostListResponse>(`/posts/mine${toQuery({ ...params })}`),
+  adminPosts: (params: AdminPostListParams = {}) =>
+    request<PostListResponse>(`/admin/posts${toQuery({ ...params })}`),
+  getPost: (id: string) =>
+    request<PostResponse>(`/posts/${encodeURIComponent(id)}`),
+  createPost: (payload: { category_id: string; title: string; content: string }) =>
+    post<PostResponse>('/posts', payload),
+  updatePost: (
+    id: string,
+    payload: { category_id?: string; title?: string; content?: string },
+  ) =>
+    request<PostResponse>(`/posts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  deletePost: (id: string) =>
+    request<{ ok: boolean }>(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  moderatePost: (id: string, payload: { action: string; note?: string }) =>
+    post<{ ok: boolean }>(`/posts/${encodeURIComponent(id)}/moderate`, payload),
+  listPostComments: (postId: string) =>
+    request<PostCommentListResponse>(`/posts/${encodeURIComponent(postId)}/comments`),
+  createPostComment: (postId: string, content: string) =>
+    post<{ comment: PostComment }>(`/posts/${encodeURIComponent(postId)}/comments`, {
+      content,
+    }),
+  deletePostComment: (postId: string, commentId: string) =>
+    request<{ ok: boolean }>(
+      `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+    ),
+  moderatePostComment: (postId: string, commentId: string, action: 'hide' | 'restore') =>
+    post<{ ok: boolean }>(
+      `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/moderate`,
+      { action },
+    ),
 }
 
 export interface MailSettingsView {

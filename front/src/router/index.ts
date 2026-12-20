@@ -42,6 +42,36 @@ const router = createRouter({
       meta: { title: '用户主页', requiresAuth: true },
     },
     {
+      path: '/posts',
+      name: 'posts',
+      component: () => import('@/views/PostsView.vue'),
+      meta: { title: '社区帖子' },
+    },
+    {
+      path: '/posts/mine',
+      name: 'my-posts',
+      component: () => import('@/views/MyPostsView.vue'),
+      meta: { title: '我的帖子', requiresAuth: true },
+    },
+    {
+      path: '/posts/new',
+      name: 'post-new',
+      component: () => import('@/views/PostEditorView.vue'),
+      meta: { title: '发布帖子', requiresAuth: true, permission: 'post:create' },
+    },
+    {
+      path: '/posts/:id/edit',
+      name: 'post-edit',
+      component: () => import('@/views/PostEditorView.vue'),
+      meta: { title: '编辑帖子', requiresAuth: true, permission: 'post:create' },
+    },
+    {
+      path: '/posts/:id',
+      name: 'post-detail',
+      component: () => import('@/views/PostDetailView.vue'),
+      meta: { title: '帖子详情' },
+    },
+    {
       path: '/console',
       name: 'console',
       component: () => import('@/views/ConsoleView.vue'),
@@ -71,6 +101,9 @@ router.beforeEach(async (to) => {
   // 前端只是 UX 层：真正的权限判定在服务端，这里挡掉无权访问的页面入口。
   if (to.meta.requiresManager && !auth.canManage) {
     return { name: 'account' }
+  }
+  if (typeof to.meta.permission === 'string' && !auth.can(to.meta.permission)) {
+    return { name: 'posts' }
   }
   return true
 })

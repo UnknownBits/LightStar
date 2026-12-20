@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
@@ -82,6 +82,42 @@ pub fn build(state: AppState, dist_dir: PathBuf) -> Router {
             get(api::get_mail_settings).patch(api::update_mail_settings),
         )
         .route("/admin/mail/test", post(api::send_test_mail))
+        .route("/post-categories", get(api::list_post_categories))
+        .route(
+            "/admin/post-categories",
+            get(api::list_admin_post_categories).post(api::create_post_category),
+        )
+        .route(
+            "/admin/post-categories/{id}",
+            patch(api::update_post_category),
+        )
+        .route(
+            "/posts",
+            get(api::list_posts)
+                .post(api::create_post)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route("/posts/mine", get(api::list_my_posts))
+        .route("/admin/posts", get(api::list_admin_posts))
+        .route(
+            "/posts/{id}",
+            get(api::get_post)
+                .patch(api::update_post)
+                .delete(api::delete_post)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route("/posts/{id}/moderate", post(api::moderate_post))
+        .route(
+            "/posts/{id}/comments",
+            get(api::list_comments)
+                .post(api::create_comment)
+                .layer(DefaultBodyLimit::max(512 * 1024)),
+        )
+        .route("/posts/{id}/comments/{cid}", delete(api::delete_comment))
+        .route(
+            "/posts/{id}/comments/{cid}/moderate",
+            post(api::moderate_comment),
+        )
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             csrf_guard,

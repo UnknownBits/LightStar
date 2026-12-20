@@ -11,6 +11,33 @@ use crate::repo;
 use crate::session;
 use crate::state::AppState;
 
+/// 校验并规范化 UUID 路径/查询/请求体字段；非法值统一返回 400。
+pub(super) fn parse_uuid_field(raw: &str, field: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    uuid::Uuid::parse_str(trimmed)
+        .map(|id| id.to_string())
+        .map_err(|_| ApiError::bad_request(format!("{field} 格式不正确")))
+}
+
+/// 审计写入失败只记错误日志，不回滚已经成功的业务操作。
+pub(super) async fn audit_best_effort(
+    state: &AppState,
+    actor_id: &str,
+    event: &str,
+    target_id: &str,
+    detail: serde_json::Value,
+) {
+    if let Err(err) = repo::audit(&state.db, Some(actor_id), event, Some(target_id), detail).await {
+        tracing::error!(
+            error = %err.message,
+            actor = %actor_id,
+            event,
+            target = %target_id,
+            "写入审计日志失败"
+        );
+    }
+}
+
 /// 邮箱规范化，供注册/资料修改/管理端共用。
 pub fn normalize_email_shared(raw: &str) -> ApiResult<String> {
     let email = raw.trim().to_lowercase();

@@ -1,9 +1,33 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Card from '@/components/Card.vue'
 import UButton from '@/components/UButton.vue'
+import ULink from '@/components/ULink.vue'
+import PostCard from '@/components/posts/PostCard.vue'
+import { ApiError, api, type PostSummary } from '@/api'
 
 const router = useRouter()
+
+const latestPosts = ref<PostSummary[]>([])
+const latestLoading = ref(true)
+const latestError = ref('')
+
+async function loadLatest() {
+  latestLoading.value = true
+  latestError.value = ''
+  try {
+    latestPosts.value = (await api.listPosts({ limit: 5 })).posts
+  } catch (err) {
+    latestError.value = err instanceof ApiError ? err.message : '加载最新帖子失败'
+  } finally {
+    latestLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadLatest()
+})
 
 const features = [
   {
@@ -54,6 +78,29 @@ const features = [
         >
           {{ feature.description }}
         </Card>
+      </div>
+    </section>
+
+    <section class="latest-posts">
+      <div class="latest-head">
+        <div>
+          <h2>最新帖子</h2>
+          <p>看看社区最近在讨论什么，游客也能直接阅读。</p>
+        </div>
+        <ULink to="/posts">查看全部帖子 →</ULink>
+      </div>
+
+      <div v-if="latestError" class="latest-error" role="alert">
+        <span>{{ latestError }}</span>
+        <UButton size="small" outline @click="loadLatest">重试</UButton>
+      </div>
+      <div v-else-if="latestLoading" class="latest-loading">正在加载最新帖子…</div>
+      <div v-else-if="latestPosts.length" class="latest-list">
+        <PostCard v-for="post in latestPosts" :key="post.id" :post="post" />
+      </div>
+      <div v-else class="latest-empty">
+        <p>还没有公开帖子，登录后发布第一篇吧。</p>
+        <ULink to="/posts/new">去发帖 →</ULink>
       </div>
     </section>
 
@@ -172,6 +219,58 @@ const features = [
 .start__steps {
   padding-left: 20px;
   color: var(--text-muted);
+}
+
+.latest-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.latest-head h2 {
+  margin-bottom: 4px;
+  font-size: 22px;
+}
+
+.latest-head p {
+  font-size: 13px;
+}
+
+.latest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.latest-loading,
+.latest-empty {
+  padding: 28px 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.latest-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+
+.latest-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  font-size: 13px;
 }
 
 .start__steps li + li {

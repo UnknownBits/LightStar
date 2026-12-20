@@ -19,6 +19,15 @@ pub const MAIL_SETTINGS_READ: &str = "mail:settings:read";
 pub const MAIL_SETTINGS_WRITE: &str = "mail:settings:write";
 /// 发送测试邮件。
 pub const MAIL_TEST: &str = "mail:test";
+/// 发布、编辑自己的帖子与发表评论。
+pub const POST_CREATE: &str = "post:create";
+/// 在要求 `post:announce` 的板块（如公告）发帖。
+#[allow(dead_code)]
+pub const POST_ANNOUNCE: &str = "post:announce";
+/// 管理全部帖子与评论：置顶、精华、锁定、隐藏、恢复、删除。
+pub const POST_MODERATE: &str = "post:moderate";
+/// 管理帖子板块。
+pub const POST_CATEGORY_MANAGE: &str = "post:category:manage";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

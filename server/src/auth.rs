@@ -59,44 +59,83 @@ impl FromRequestParts<AppState> for AuthUser {
     ) -> Result<Self, Self::Rejection> {
         let sid = cookie_value(&parts.headers, SESSION_COOKIE)
             .ok_or_else(|| ApiError::unauthorized("请先登录"))?;
-
-        // 会话不存在或已过期 → 401；存储不可用 → 503；命中则滑动续期。
-        let session = state
-            .sessions
-            .touch(&sid)
-            .await?
-            .ok_or_else(|| ApiError::unauthorized("登录已过期，请重新登录"))?;
-
-        // 状态、角色、角色授权、个人覆盖一次取回。
-        let Some(snapshot) = repo::authorization_snapshot(&state.db, &session.user_id).await?
-        else {
-            if let Err(err) = state.sessions.revoke(&sid).await {
-                tracing::error!(%err.message, "账户不存在时会话吊销失败");
-            }
-            return Err(ApiError::unauthorized("账户不存在"));
-        };
-
-        if snapshot.status.is_disabled() {
-            // 禁用是全局动作：任意一个会话发现后，吊销该用户全部会话。
-            if let Err(err) = state.sessions.revoke_user(&session.user_id).await {
-                tracing::error!(%err.message, user = %session.user_id, "禁用账户时会话吊销失败");
-            }
-            return Err(disabled_account_error());
+        match resolve_session(state, &sid).await? {
+            ResolvedSession::Authenticated(user) => Ok(user),
+            ResolvedSession::Expired => Err(ApiError::unauthorized("登录已过期，请重新登录")),
+            ResolvedSession::AccountMissing => Err(ApiError::unauthorized("账户不存在")),
+            ResolvedSession::Disabled => Err(disabled_account_error()),
         }
-
-        let permissions = permissions::effective_permissions(
-            &snapshot.role_permissions,
-            &snapshot.allows,
-            &snapshot.denies,
-        );
-
-        Ok(AuthUser {
-            id: session.user_id,
-            session_id: session.handle,
-            role: snapshot.role,
-            permissions,
-        })
     }
+}
+
+/// 可选登录态：公开读取接口使用。
+///
+/// 无 Cookie、会话过期、账户不存在都按游客处理；禁用账户触发吊销后也按游客处理。
+/// 会话存储故障仍返回错误，避免把基础设施异常伪装成普通游客访问。
+#[derive(Debug, Clone)]
+pub struct OptionalAuthUser(pub Option<AuthUser>);
+
+impl FromRequestParts<AppState> for OptionalAuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let Some(sid) = cookie_value(&parts.headers, SESSION_COOKIE) else {
+            return Ok(Self(None));
+        };
+        match resolve_session(state, &sid).await? {
+            ResolvedSession::Authenticated(user) => Ok(Self(Some(user))),
+            ResolvedSession::Expired
+            | ResolvedSession::AccountMissing
+            | ResolvedSession::Disabled => Ok(Self(None)),
+        }
+    }
+}
+
+enum ResolvedSession {
+    Authenticated(AuthUser),
+    Expired,
+    AccountMissing,
+    Disabled,
+}
+
+/// 解析会话并现算有效权限，供强制登录与可选登录态共用。
+async fn resolve_session(state: &AppState, sid: &str) -> ApiResult<ResolvedSession> {
+    // 会话不存在或已过期 → Expired；存储不可用 → 503；命中则滑动续期。
+    let Some(session) = state.sessions.touch(sid).await? else {
+        return Ok(ResolvedSession::Expired);
+    };
+
+    // 状态、角色、角色授权、个人覆盖一次取回。
+    let Some(snapshot) = repo::authorization_snapshot(&state.db, &session.user_id).await? else {
+        if let Err(err) = state.sessions.revoke(sid).await {
+            tracing::error!(%err.message, "账户不存在时会话吊销失败");
+        }
+        return Ok(ResolvedSession::AccountMissing);
+    };
+
+    if snapshot.status.is_disabled() {
+        // 禁用是全局动作：任意一个会话发现后，吊销该用户全部会话。
+        if let Err(err) = state.sessions.revoke_user(&session.user_id).await {
+            tracing::error!(%err.message, user = %session.user_id, "禁用账户时会话吊销失败");
+        }
+        return Ok(ResolvedSession::Disabled);
+    }
+
+    let permissions = permissions::effective_permissions(
+        &snapshot.role_permissions,
+        &snapshot.allows,
+        &snapshot.denies,
+    );
+
+    Ok(ResolvedSession::Authenticated(AuthUser {
+        id: session.user_id,
+        session_id: session.handle,
+        role: snapshot.role,
+        permissions,
+    }))
 }
 
 /// 生成一次性展示的随机密码（24 字节随机，base64url 后 32 字符）。
@@ -241,6 +280,7 @@ mod tests {
             flows: std::sync::Arc::new(crate::flow::FlowStore::new()),
             sessions: sessions.clone(),
             login_limiter: crate::login_limit::LoginLimiter::memory(),
+            content_limiter: crate::content_limit::ContentLimiter::memory(),
             cookie_secure: false,
             mailer: Some(std::sync::Arc::new(crate::mailer::Mailer::new())),
             mail_settings_key: None,

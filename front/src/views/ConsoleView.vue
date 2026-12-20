@@ -4,12 +4,19 @@ import Card from '@/components/Card.vue'
 import UButton from '@/components/UButton.vue'
 import ULink from '@/components/ULink.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
+import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
+import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
 import { ApiError, api, type PublicUser } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { accountStatusLabel } from '@/utils/account-status'
 
 const auth = useAuthStore()
-type ViewKey = 'overview' | 'users' | 'mail'
+type ViewKey =
+  | 'overview'
+  | 'users'
+  | 'mail'
+  | 'post-moderation'
+  | 'post-categories'
 
 /** 用户列表行：邮箱仅在有 user:email:read 权限时才返回。 */
 type UserListRow = PublicUser & { last_login_at?: string | null }
@@ -20,24 +27,53 @@ const sidebarCollapsed = ref(false)
 const error = ref('')
 const loading = ref(false)
 
-const navGroups = [
-  {
-    title: '工作台',
-    items: [{ key: 'overview' as ViewKey, label: '概览', icon: 'grid' }],
-  },
-  {
-    title: '账户体系',
-    items: [
-      { key: 'users' as ViewKey, label: '用户列表', icon: 'users' },
-      { key: 'mail' as ViewKey, label: '邮件设置', icon: 'mail' },
-    ],
-  },
-]
+const navGroups = computed(() => {
+  const groups: Array<{
+    title: string
+    items: Array<{ key: ViewKey; label: string; icon: string }>
+  }> = [
+    {
+      title: '工作台',
+      items: [{ key: 'overview', label: '概览', icon: 'grid' }],
+    },
+  ]
+
+  const accountItems: Array<{ key: ViewKey; label: string; icon: string }> = []
+  if (auth.can('user:read')) {
+    accountItems.push({ key: 'users', label: '用户列表', icon: 'users' })
+  }
+  if (auth.can('mail:settings:read')) {
+    accountItems.push({ key: 'mail', label: '邮件设置', icon: 'mail' })
+  }
+  if (accountItems.length) {
+    groups.push({ title: '账户体系', items: accountItems })
+  }
+
+  const postItems: Array<{ key: ViewKey; label: string; icon: string }> = []
+  if (auth.can('post:moderate')) {
+    postItems.push({ key: 'post-moderation', label: '帖子管理', icon: 'post' })
+  }
+  if (auth.can('post:category:manage')) {
+    postItems.push({ key: 'post-categories', label: '帖子板块', icon: 'folder' })
+  }
+  if (postItems.length) {
+    groups.push({ title: '社区帖子', items: postItems })
+  }
+  return groups
+})
 
 const VIEW_META: Record<ViewKey, { title: string; subtitle: string }> = {
   overview: { title: '概览', subtitle: '账户体系的关键指标与近期动态。' },
   users: { title: '用户列表', subtitle: '查看已注册的账户及其状态。' },
   mail: { title: '邮件设置', subtitle: '配置邮箱验证使用的发送通道。密钥不会显示。' },
+  'post-moderation': {
+    title: '帖子管理',
+    subtitle: '审核帖子与评论：置顶、精华、锁定、隐藏、恢复与删除。',
+  },
+  'post-categories': {
+    title: '帖子板块',
+    subtitle: '管理板块名称、说明、图标、额外权限要求与启用状态。',
+  },
 }
 
 const viewMeta = computed(() => VIEW_META[activeView.value])
@@ -63,6 +99,10 @@ function isRecent(value?: string | null) {
 }
 
 async function load() {
+  if (!auth.can('user:read')) {
+    users.value = []
+    return
+  }
   error.value = ''
   loading.value = true
   try {
@@ -102,6 +142,12 @@ onMounted(() => {
                 </template>
                 <template v-else-if="item.icon === 'mail'">
                   <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>
+                </template>
+                <template v-else-if="item.icon === 'post'">
+                  <path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h5"/>
+                </template>
+                <template v-else-if="item.icon === 'folder'">
+                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                 </template>
                 <template v-else>
                   <circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/>
@@ -146,7 +192,7 @@ onMounted(() => {
         <div v-if="error" class="alert" role="alert">{{ error }}</div>
 
         <template v-if="activeView === 'overview'">
-          <div class="stats-grid">
+          <div v-if="auth.can('user:read')" class="stats-grid">
             <Card v-for="card in overviewCards" :key="card.label" class="stat">
               <template #head>
                 <span class="stat__icon" :class="`stat__icon--${card.tone}`" aria-hidden="true">
@@ -168,8 +214,11 @@ onMounted(() => {
             </Card>
           </div>
 
-          <div class="overview-grid">
-            <Card title="近期用户" icon="🕘">
+          <div
+            class="overview-grid"
+            :class="{ 'overview-grid--single': !auth.can('user:read') }"
+          >
+            <Card v-if="auth.can('user:read')" title="近期用户" icon="🕘">
               <div class="recent-head">
                 <span>用户</span>
                 <span>注册时间</span>
@@ -188,8 +237,33 @@ onMounted(() => {
 
             <Card title="快捷操作" icon="⚡">
               <div class="quick">
-                <UButton size="small" @click="activeView = 'users'">查看用户列表</UButton>
-                <UButton size="small" outline @click="load" :disabled="loading">刷新数据</UButton>
+                <UButton v-if="auth.can('user:read')" size="small" @click="activeView = 'users'">
+                  查看用户列表
+                </UButton>
+                <UButton
+                  v-if="auth.can('post:moderate')"
+                  size="small"
+                  @click="activeView = 'post-moderation'"
+                >
+                  帖子管理
+                </UButton>
+                <UButton
+                  v-if="auth.can('post:category:manage')"
+                  size="small"
+                  @click="activeView = 'post-categories'"
+                >
+                  管理帖子板块
+                </UButton>
+                <UButton
+                  v-if="auth.can('user:read')"
+                  size="small"
+                  outline
+                  @click="load"
+                  :disabled="loading"
+                >
+                  刷新数据
+                </UButton>
+                <ULink to="/posts">社区帖子广场 →</ULink>
               </div>
             </Card>
           </div>
@@ -234,6 +308,8 @@ onMounted(() => {
         </template>
 
         <MailPanel v-else-if="activeView === 'mail'" />
+        <PostModerationPanel v-else-if="activeView === 'post-moderation'" />
+        <PostCategoryPanel v-else-if="activeView === 'post-categories'" />
       </main>
     </div>
   </div>
@@ -349,6 +425,7 @@ onMounted(() => {
 .stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
 
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr); gap: 14px; margin-top: 16px; }
+.overview-grid--single { grid-template-columns: minmax(0, 1fr); }
 .recent-head, .recent li {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(140px, 1fr);

@@ -15,6 +15,14 @@ pub const AUDIT_AUTHORIZATION_UPDATED: &str = "authorization_updated";
 pub const AUDIT_AUTHORIZATION_OVERRIDES_CLEARED: &str = "authorization_overrides_cleared";
 pub const AUDIT_EMAIL_VERIFIED: &str = "email_verified";
 pub const AUDIT_EMAIL_CHANGED: &str = "email_changed";
+/// 版主对帖子执行实际生效的管理动作（置顶、精华、锁定、隐藏、恢复）。
+pub const AUDIT_POST_MODERATED: &str = "post_moderated";
+/// 帖子被作者或版主删除（详情含 `by: author|moderator`）。
+pub const AUDIT_POST_DELETED: &str = "post_deleted";
+/// 版主对评论执行隐藏、恢复或删除。
+pub const AUDIT_POST_COMMENT_MODERATED: &str = "post_comment_moderated";
+/// 管理端创建或修改帖子板块。
+pub const AUDIT_POST_CATEGORY_MANAGED: &str = "post_category_managed";
 /// 由 `0005_account_status_audit.sql` 的触发器写入；查询界面接入前仅测试引用。
 #[allow(dead_code)]
 pub const AUDIT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";

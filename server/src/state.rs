@@ -14,6 +14,8 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     /// 密码登录失败限流；按账户与来源 IP 双维度计数。
     pub login_limiter: LoginLimiter,
+    /// 帖子与评论写入限流；按用户固定窗口计数。
+    pub content_limiter: crate::content_limit::ContentLimiter,
     pub cookie_secure: bool,
     /// 邮件发送器；None 表示未配置凭据，此时验证码只写日志（开发环境）或返回 503（生产）。
     pub mailer: Option<Arc<Mailer>>,
