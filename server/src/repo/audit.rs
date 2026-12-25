@@ -23,7 +23,7 @@ pub const AUDIT_POST_DELETED: &str = "post_deleted";
 pub const AUDIT_POST_COMMENT_MODERATED: &str = "post_comment_moderated";
 /// 管理端创建或修改帖子板块。
 pub const AUDIT_POST_CATEGORY_MANAGED: &str = "post_category_managed";
-/// 由 `0005_account_status_audit.sql` 的触发器写入；查询界面接入前仅测试引用。
+/// 由 `0005_account_status_audit.sql` 的触发器写入；当前仅测试与前端按事件名引用。
 #[allow(dead_code)]
 pub const AUDIT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";
 
@@ -69,4 +69,51 @@ pub async fn audit(
     .execute(db.pool())
     .await?;
     Ok(())
+}
+
+/// 审计日志查询行。`created_at` 统一转为 UTC ISO 8601 字符串。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AuditLogRow {
+    pub id: i64,
+    pub created_at: String,
+    pub actor_id: Option<String>,
+    pub event: String,
+    pub target_id: Option<String>,
+    pub detail: Value,
+}
+
+/// 按 `(event, user_id)` 筛选审计日志，按 `id DESC` 游标分页。
+///
+/// `user_id` 同时匹配 `actor_id` 与 `target_id`，因此既能查某个操作者做过什么，
+/// 也能查某个用户作为目标的事件（如账户状态变更）。`before_id` 为上一页最后一条的 id。
+pub async fn list_audit_logs(
+    db: &Db,
+    event: Option<&str>,
+    user_id: Option<&str>,
+    before_id: Option<i64>,
+    limit: i64,
+) -> ApiResult<Vec<AuditLogRow>> {
+    Ok(sqlx::query_as::<_, AuditLogRow>(
+        r#"
+        SELECT
+            id,
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            actor_id,
+            event,
+            target_id,
+            detail
+        FROM audit_logs
+        WHERE ($1::text IS NULL OR event = $1::text)
+          AND ($2::text IS NULL OR actor_id = $2::text OR target_id = $2::text)
+          AND ($3::bigint IS NULL OR id < $3::bigint)
+        ORDER BY id DESC
+        LIMIT $4
+        "#,
+    )
+    .bind(event)
+    .bind(user_id)
+    .bind(before_id)
+    .bind(limit)
+    .fetch_all(db.pool())
+    .await?)
 }

@@ -119,6 +119,7 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 | `DELETE /api/permissions/{uid}` | `user:permission:update` | 清空覆盖，保留角色 |
 | `GET /api/users` | `user:read` | 用户列表；邮箱需 `user:email:read` 才返回 |
 | `/api/admin/mail*` | `mail:settings:read` / `write` / `mail:test` | 邮件通道配置 |
+| `GET /api/admin/audit-logs` | `audit:read` | 只读查询审计日志；`event`、`user_id` 筛选，按 `id` 倒序游标分页 |
 
 **层级保护**（纯应用层，不需要数据库触发器）：
 
@@ -128,6 +129,17 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 - 降级最后一个具备管理能力的账户会被拒绝。
 
 由此 `super` 天然不可降级、不可删除：系统里不存在比它更高的角色。
+
+### 审计日志查询
+
+`GET /api/admin/audit-logs` 需要 `audit:read`（迁移 `0007` 授予 `admin`，`super` 按层级继承）。接口只读，不提供修改或删除入口：
+
+- `event`：精确匹配事件名（小写字母、数字、下划线，最长 64 字符）。
+- `user_id`：UUID，同时匹配 `actor_id` 与 `target_id`，既可查某位操作者的行为，也可查以某用户/对象为目标的事件（如账户状态变更）。
+- `limit`：每页数量，默认 30，最大 100。
+- `cursor`：上一页最后一条的 `id`，按 `id DESC` 向更早的记录翻页。
+
+控制台「安全审计 → 审计日志」面板提供只读表格，支持按事件与用户/目标 ID 筛选及「加载更多」。
 
 ### 根账户（super）
 

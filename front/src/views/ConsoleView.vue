@@ -10,6 +10,7 @@ import UField from '@/components/ui/UField.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import USegmented from '@/components/ui/USegmented.vue'
+import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
@@ -32,6 +33,7 @@ type ViewKey =
   | 'mail'
   | 'post-moderation'
   | 'post-categories'
+  | 'audit-logs'
 
 /** 用户列表行：邮箱仅在有 user:email:read 权限时才返回。 */
 type UserListRow = PublicUser & { last_login_at?: string | null }
@@ -127,6 +129,13 @@ const navGroups = computed(() => {
   if (postItems.length) {
     groups.push({ title: '社区帖子', items: postItems })
   }
+
+  if (auth.can('audit:read')) {
+    groups.push({
+      title: '安全审计',
+      items: [{ key: 'audit-logs', label: '审计日志', icon: 'shield' }],
+    })
+  }
   return groups
 })
 
@@ -141,6 +150,10 @@ const VIEW_META: Record<ViewKey, { title: string; subtitle: string }> = {
   'post-categories': {
     title: '帖子板块',
     subtitle: '管理板块名称、说明、图标、额外权限要求与启用状态。',
+  },
+  'audit-logs': {
+    title: '审计日志',
+    subtitle: '只读查看安全审计事件，按事件与用户筛选。',
   },
 }
 
@@ -369,6 +382,9 @@ onMounted(() => {
                 <template v-else-if="item.icon === 'folder'">
                   <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                 </template>
+                <template v-else-if="item.icon === 'shield'">
+                  <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/>
+                </template>
                 <template v-else>
                   <circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/>
                   <path d="M16 5.5a3 3 0 0 1 0 5.6M18 14c2 .9 3 2.6 3 4.5"/>
@@ -471,6 +487,13 @@ onMounted(() => {
                   @click="activeView = 'post-categories'"
                 >
                   管理帖子板块
+                </UButton>
+                <UButton
+                  v-if="auth.can('audit:read')"
+                  size="small"
+                  @click="activeView = 'audit-logs'"
+                >
+                  审计日志
                 </UButton>
                 <UButton
                   v-if="auth.can('user:read')"
@@ -576,6 +599,7 @@ onMounted(() => {
         <MailPanel v-else-if="activeView === 'mail'" />
         <PostModerationPanel v-else-if="activeView === 'post-moderation'" />
         <PostCategoryPanel v-else-if="activeView === 'post-categories'" />
+        <AuditLogPanel v-else-if="activeView === 'audit-logs'" />
       </main>
     </div>
 

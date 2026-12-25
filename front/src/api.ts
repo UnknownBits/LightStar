@@ -87,6 +87,29 @@ export interface PermissionCatalog {
   roles: RoleEntry[]
 }
 
+/** 只读审计日志条目。`detail` 为各事件自定义的 JSON 详情。 */
+export interface AuditLogEntry {
+  id: number
+  created_at: string
+  actor_id: string | null
+  event: string
+  target_id: string | null
+  detail: Record<string, unknown>
+}
+
+export interface AuditLogListParams {
+  event?: string
+  /** 同时匹配 actor_id 与 target_id */
+  user_id?: string
+  limit?: number
+  cursor?: string
+}
+
+export interface AuditLogListResponse {
+  logs: AuditLogEntry[]
+  next_cursor: string | null
+}
+
 export type PostStatus = 'published' | 'hidden' | 'deleted'
 
 export interface PostCategoryBrief {
@@ -346,6 +369,9 @@ export const api = {
     request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
       method: 'DELETE',
     }),
+
+  auditLogs: (params: AuditLogListParams = {}) =>
+    request<AuditLogListResponse>(`/admin/audit-logs${toQuery({ ...params })}`),
 
   // ---------------------------------------------------------------- 帖子系统
   postCategories: () => request<{ categories: PostCategory[] }>('/post-categories'),

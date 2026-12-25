@@ -39,7 +39,8 @@ export const useAuthStore = defineStore('auth', () => {
       can('mail:settings:read') ||
       can('user:permission:update') ||
       can('post:moderate') ||
-      can('post:category:manage'),
+      can('post:category:manage') ||
+      can('audit:read'),
   )
 
   function cancelPasskeyAutofill() {

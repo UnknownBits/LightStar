@@ -4,6 +4,7 @@
 //! 让 `api::login` 这类路径保持稳定，调用方无需关心文件布局。
 
 mod account;
+mod audit;
 mod common;
 mod email;
 mod misc;
@@ -17,6 +18,7 @@ mod posts;
 pub use account::{
     delete_me, list_sessions, login, logout, me, register, revoke_session, update_me,
 };
+pub use audit::list_audit_logs;
 pub use email::{get_mail_settings, send_code, send_test_mail, update_mail_settings, verify_code};
 pub use misc::{health, list_users, user_profile};
 pub use notes::{create_note, delete_note, list_notes, stats, update_note};

@@ -20,6 +20,7 @@ server/src/
 ├── routes.rs        路由表、CORS、CSRF 来源校验、静态文件
 ├── api/             HTTP 处理器（按业务分文件）
 │   ├── account.rs   注册 / 登录 / 会话 / 资料 / 注销
+│   ├── audit.rs     审计日志只读查询（事件/用户筛选、游标分页）
 │   ├── email.rs     验证码、邮件设置、测试邮件
 │   ├── passkeys.rs  通行密钥注册与登录
 │   ├── permissions.rs 角色与权限管理
@@ -38,7 +39,7 @@ server/src/
 │   ├── post_categories.rs 板块查询与更新（slug 不可改）
 │   ├── posts.rs         帖子读写、游标分页、状态变更
 │   ├── post_comments.rs 评论读写与活动时间刷新
-│   └── audit.rs         审计事件与写入
+│   └── audit.rs         审计事件、写入与只读查询
 ├── auth.rs          会话提取（AuthUser / OptionalAuthUser）、密码哈希、Cookie
 ├── content.rs       文本规范化、摘要、Markdown 安全渲染
 ├── content_limit.rs 内容写入限流（内存 / Redis，fail-open）
@@ -73,7 +74,7 @@ front/src/
 │   ├── ui/           通用 UI（Card、UAlert、UBadge、UButton、UEmptyState、UField、ULink、ULoading、USegmented、PageHeader）
 │   ├── layout/       顶部导航与搜索（Bar、MenuItem、SearchBox）
 │   ├── posts/        帖子卡片、Markdown 内容展示
-│   └── console/      控制台内的独立面板（邮件设置、帖子管理、帖子板块）
+│   └── console/      控制台内的独立面板（邮件设置、帖子管理、帖子板块、审计日志）
 ├── assets/patterns.css 跨页面复用的布局模式（列表、表格、工具栏、搜索框、加载更多等）
 └── utils/            账户状态文案、帖子状态文案、WebAuthn 辅助、BEM 工具、UI 色调类型
 ```

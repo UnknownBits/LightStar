@@ -61,7 +61,7 @@
    - `backup_eligible = true`（可同步凭证）：计数停滞 / 回退只记审计，不阻断登录；恒为 0 视为正常。
    - `backup_eligible = false`（设备绑定凭证）：出现过正计数后新值不严格递增（含回到 0）视为克隆信号，先写审计再拒绝登录。
    - 历史数据 `backup_eligible = NULL`：仅在双方计数均非 0 时比较，异常时按非同步凭证阻断。
-   - 计数器异常会先写入 `passkey_counter_regression` 审计（含策略与是否阻断），再决定是否返回错误。
+   - 计数器异常会先写入 `passkey_counter_regression` 审计（`actor_id=user_id`、`target_id=credential_id`，`detail` 含 `stored`、`presented`、`policy`、`backup_eligible`、`backup_state`、`aaguid`、`blocked`），再决定是否返回错误。
 9. 失败限流：凭证存在后，格式校验失败、验签失败或计数器阻断会同时累计**通行密钥账户维度**（用户 ID 哈希）与 IP 维度；任一维度累计 5 次开始锁定并返回 429 + `Retry-After`（30 秒起逐步退避，上限 15 分钟）。成功时只清除账户维度计数，保留 IP 维度，避免用自己账户的成功登录重置来源 IP 计数；账户键与密码登录分离，避免两种登录方式互相误锁。
 10. 断言通过后才检查账户状态：`disabled` 账户拒绝登录并吊销全部会话；通过后更新 `sign_count`、`backup_state`、`last_login_at` 并建立会话。
 11. 每次登录刷新 `backup_state`（BE 与 BS 同时为 1 才记为已备份）。
@@ -135,7 +135,48 @@
 
 1. **自研协议栈维护成本**：`passkey.rs` 仍包含手写 CBOR / authenticatorData 解析，长期看仍建议在条件成熟时迁移到经过更广泛审计的库；当前通过单元测试与明确拒绝未知输入控制风险。
 2. **Attestation 不可信**：`aaguid` 与设备型号不可作为安全依据；若未来需要设备白名单或企业证明，必须引入信任链校验。
-3. **同步凭证克隆检测有限**：同步到云端的多设备通行密钥计数器不可靠，服务端无法通过计数器检测其克隆；这是 WebAuthn 通行密钥的固有局限。建议对 `passkey_counter_regression` 审计配置告警，并关注异常 `blocked=true` 事件。
+3. **同步凭证克隆检测有限**：同步到云端的多设备通行密钥计数器不可靠，服务端无法通过计数器检测其克隆；这是 WebAuthn 通行密钥的固有局限。告警直接消费已有 `audit_logs`，无需额外埋点；由于同步凭证的计数异常（`blocked=false`）也会写入审计，**告警必须过滤 `detail->>'blocked' = 'true'`**，否则噪音极大。仅当同一 `(actor_id, target_id)` 按时间顺序**连续 ≥ 3 次 `blocked=true`** 时告警（中间的 `blocked=false` 会打断连续计数）：
+   ```sql
+   WITH regressions AS (
+     SELECT
+       id,
+       created_at,
+       actor_id,
+       target_id,
+       detail,
+       COALESCE(detail->>'blocked' = 'true', false) AS blocked,
+       row_number() OVER (
+         PARTITION BY actor_id, target_id
+         ORDER BY created_at, id
+       ) AS rn
+     FROM audit_logs
+     WHERE event = 'passkey_counter_regression'
+       AND actor_id IS NOT NULL
+       AND target_id IS NOT NULL
+   ),
+   streaks AS (
+     SELECT
+       *,
+       rn - row_number() OVER (
+         PARTITION BY actor_id, target_id, blocked
+         ORDER BY created_at, id
+       ) AS streak_group
+     FROM regressions
+   )
+   SELECT
+     actor_id,
+     target_id,
+     min(created_at) AS streak_started_at,
+     max(created_at) AS streak_ended_at,
+     count(*) AS blocked_streak,
+     (array_agg(detail ORDER BY created_at DESC, id DESC))[1] AS latest_detail
+   FROM streaks
+   WHERE blocked
+   GROUP BY actor_id, target_id, streak_group
+   HAVING count(*) >= 3
+   ORDER BY streak_ended_at DESC;
+   ```
+   `blocked=false` 的记录仅保留作审计与后续分析，不触发告警，也不计入连续次数。
 4. **设备绑定凭证的严格计数器策略**：计数器停滞/回退会被拒绝，可能误伤不维护计数器但声明 `backup_eligible=false` 的认证器；若线上出现此类兼容问题，需要评估是否调整策略并保留审计。
 5. **WebAuthn 扩展/高级特性未使用**：未解析认证器扩展输出，也未支持企业证明、条件 UI 等；不影响当前通行密钥核心登录流程。
 6. **配置依赖**：`RP_ID` / `RP_ORIGIN` / `EXTRA_ORIGINS` 配错会导致注册或登录全部失败；生产必须 HTTPS 且与访问域名严格一致。

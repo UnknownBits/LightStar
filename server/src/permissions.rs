@@ -1,6 +1,6 @@
 //! 授权：权限常量、角色层级与有效权限计算。
 //!
-//! 权限标识必须与 `migrations/0004_rbac.sql` 里的 `permission_catalog` 保持一致；
+//! 权限标识必须与 `migrations/` 中写入 `permission_catalog` 的权限名保持一致；
 //! 写接口只接受目录中存在的权限名，避免出现"配了但不生效"的幽灵权限。
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,8 @@ pub const POST_ANNOUNCE: &str = "post:announce";
 pub const POST_MODERATE: &str = "post:moderate";
 /// 管理帖子板块。
 pub const POST_CATEGORY_MANAGE: &str = "post:category:manage";
+/// 查看安全审计日志（只读）。
+pub const AUDIT_READ: &str = "audit:read";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -1719,3 +1719,134 @@ async fn cursor_pagination_filters_and_mine() {
 
     app.cleanup().await;
 }
+
+/// 审计日志查询：需要 audit:read；按事件与用户（操作者或目标）筛选；按 id 游标分页。
+#[tokio::test]
+async fn audit_logs_query_permissions_filters_and_cursor() {
+    let Some(mut app) = TestApp::new().await else {
+        return;
+    };
+    let admin_id = app.create_user("admin").await;
+    let user_id = app.create_user("user").await;
+
+    let target_a = Uuid::new_v4().to_string();
+    let target_b = Uuid::new_v4().to_string();
+    let target_c = Uuid::new_v4().to_string();
+
+    repo::audit(
+        &app.db,
+        Some(&admin_id),
+        repo::AUDIT_PASSKEY_COUNTER_REGRESSION,
+        Some(&target_a),
+        json!({ "blocked": true, "policy": "device_bound" }),
+    )
+    .await
+    .unwrap();
+    repo::audit(
+        &app.db,
+        Some(&admin_id),
+        repo::AUDIT_PASSKEY_COUNTER_REGRESSION,
+        Some(&target_b),
+        json!({ "blocked": false, "policy": "synced" }),
+    )
+    .await
+    .unwrap();
+    repo::audit(
+        &app.db,
+        Some(&admin_id),
+        repo::AUDIT_PASSKEY_DELETED,
+        Some(&target_c),
+        json!({}),
+    )
+    .await
+    .unwrap();
+    repo::audit(
+        &app.db,
+        Some(&admin_id),
+        repo::AUDIT_ACCOUNT_STATUS_CHANGED,
+        Some(&user_id),
+        json!({ "from": "unverified", "to": "active", "source": "app" }),
+    )
+    .await
+    .unwrap();
+
+    // 普通用户没有 audit:read。
+    let user_cookie = app.login(&user_id).await;
+    let res = app.get("/api/admin/audit-logs", Some(&user_cookie)).await;
+    res.status(StatusCode::FORBIDDEN);
+    assert_eq!(res.error_code(), "forbidden");
+
+    let admin_cookie = app.login(&admin_id).await;
+
+    // 按事件 + 操作者筛选，limit=1 走两页游标。
+    let first = app
+        .get(
+            &format!(
+                "/api/admin/audit-logs?event=passkey_counter_regression&user_id={admin_id}&limit=1"
+            ),
+            Some(&admin_cookie),
+        )
+        .await;
+    first.status(StatusCode::OK);
+    let first_logs = first.body["logs"].as_array().unwrap();
+    assert_eq!(first_logs.len(), 1);
+    assert_eq!(first_logs[0]["target_id"], json!(target_b));
+    assert_eq!(first_logs[0]["detail"]["blocked"], json!(false));
+    let cursor = first.body["next_cursor"].as_str().unwrap().to_string();
+
+    let second = app
+        .get(
+            &format!(
+                "/api/admin/audit-logs?event=passkey_counter_regression&user_id={admin_id}&limit=1&cursor={cursor}"
+            ),
+            Some(&admin_cookie),
+        )
+        .await;
+    second.status(StatusCode::OK);
+    let second_logs = second.body["logs"].as_array().unwrap();
+    assert_eq!(second_logs.len(), 1);
+    assert_eq!(second_logs[0]["target_id"], json!(target_a));
+    assert_eq!(second_logs[0]["detail"]["blocked"], json!(true));
+    assert!(second.body["next_cursor"].is_null());
+
+    // 按目标用户/对象筛选：目标命中同样生效。
+    let by_target = app
+        .get(
+            &format!("/api/admin/audit-logs?event=passkey_counter_regression&user_id={target_a}"),
+            Some(&admin_cookie),
+        )
+        .await;
+    by_target.status(StatusCode::OK);
+    let by_target_logs = by_target.body["logs"].as_array().unwrap();
+    assert_eq!(by_target_logs.len(), 1);
+    assert_eq!(by_target_logs[0]["target_id"], json!(target_a));
+
+    let by_user_target = app
+        .get(
+            &format!("/api/admin/audit-logs?user_id={user_id}"),
+            Some(&admin_cookie),
+        )
+        .await;
+    by_user_target.status(StatusCode::OK);
+    assert_eq!(by_user_target.body["logs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        by_user_target.body["logs"][0]["event"],
+        json!(repo::AUDIT_ACCOUNT_STATUS_CHANGED)
+    );
+
+    // 非法筛选与游标返回 400。
+    app.get(
+        "/api/admin/audit-logs?user_id=not-a-uuid",
+        Some(&admin_cookie),
+    )
+    .await
+    .status(StatusCode::BAD_REQUEST);
+    app.get("/api/admin/audit-logs?event=Bad-Event", Some(&admin_cookie))
+        .await
+        .status(StatusCode::BAD_REQUEST);
+    app.get("/api/admin/audit-logs?cursor=0", Some(&admin_cookie))
+        .await
+        .status(StatusCode::BAD_REQUEST);
+
+    app.cleanup().await;
+}
