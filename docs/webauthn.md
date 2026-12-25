@@ -38,28 +38,35 @@
 
 1. `begin` 需要已登录会话（`AuthUser`），生成 32 字节 CSPRNG 挑战并存入 `FlowStore`（5 分钟 TTL，绑定 `user_id`），返回 `publicKey` 选项：`residentKey=required`、`userVerification=required`、`attestation=none`、公布 ES256/RS256/EdDSA。
 2. `finish` 先原子消费挑战（失败也消耗，不能重放），校验流程类型与用户绑定。
-3. 校验顶层凭证：`type == "public-key"`，`id` 为合法 base64url，`rawId`（若提供）解码后与 `id` 相同。
-4. 校验 `clientDataJSON`：`type == "webauthn.create"`，`challenge` 与一次性挑战完全相等，`origin` 精确命中允许来源（`RP_ORIGIN` / `EXTRA_ORIGINS` 去掉尾斜杠后的字符串）。
+3. 校验顶层凭证：`type == "public-key"`，`id` 为合法且**非空**的 base64url，`rawId`（若提供）解码后与 `id` 相同。
+4. 校验 `clientDataJSON`：`type == "webauthn.create"`，`challenge` 与一次性挑战完全相等，`origin` 精确命中允许来源（`RP_ORIGIN` / `EXTRA_ORIGINS` 去掉尾斜杠后的字符串）；显式拒绝 `crossOrigin=true`，若携带 `topOrigin` 也必须命中允许来源。
 5. 解析 `attestationObject`（CBOR）：`fmt` 必须为 `none`，`attStmt` 必须为空对象。
-6. 校验 `authData`：长度 ≥ 37；`rpIdHash == SHA256(RP_ID)`；强制 `UP=1`、`UV=1`；要求 `AT=1` 并解析 `aaguid`、凭证 ID、COSE 公钥。
+6. 校验 `authData`：长度 ≥ 37；`rpIdHash == SHA256(RP_ID)`；强制 `UP=1`、`UV=1`；要求 `AT=1` 并解析 `aaguid`、凭证 ID、COSE 公钥；`authData` 内凭证 ID 必须非空。
 7. 校验顶层 `id` 解码后与 `authData` 内的凭证 ID 完全一致。
-8. COSE 公钥算法必须在允许列表内；随后持久化凭证（同一 `credential_id` 已存在则拒绝）。
+8. 校验 COSE 公钥：算法必须在允许列表内，并**在注册阶段完整校验公钥结构**（ES256 为有效 P-256 曲线点、EdDSA 为 32 字节 Ed25519 公钥、RS256 位数 2048–8192 且指数合法），避免畸形公钥入库后导致凭证永久不可用。
+9. 通过单条 `INSERT ... ON CONFLICT (id) DO NOTHING RETURNING ...` 持久化凭证；同一 `credential_id` 已存在时不覆盖并返回 409，消除「先查后插」竞态与审计噪音。
 
 ### 登录（`/api/passkeys/login/*`）
 
-1. `begin` 可带邮箱（只返回该用户的 `allowCredentials`），也可不带邮箱走发现式登录（`allowCredentials` 为空）。挑战同样为 32 字节随机值、5 分钟一次性，`email` 分支绑定对应用户。
-2. `finish` 消费挑战，按顶层 `id` 查找凭证；带邮箱的流程还要求凭证属于该用户。
-3. 校验顶层凭证 `type` / `id` / `rawId` 自洽。
-4. 校验 `clientDataJSON`：`type == "webauthn.get"`、`challenge`、`origin` 与注册一致。
-5. 解析 `authenticatorData`：`rpIdHash == SHA256(RP_ID)`，强制 `UP=1`、`UV=1`。
-6. 签名输入为 `authenticatorData || SHA256(clientDataJSON 原始字节)`；用数据库中的 COSE 公钥和 `alg` 验签。
-7. 计数器策略（按注册时记录的 `backup_eligible` 分层）：
+1. `begin` **统一走发现式登录**：不接收/不查询邮箱，不返回特定账户的凭证列表，`allowCredentials` 始终为空（由浏览器展示当前站点可发现的通行密钥）。不存在「邮箱无凭证」等差异响应，避免账户存在性枚举 Oracle。
+2. `finish` 入口先按来源 IP 检查 `LoginLimiter` 锁定；随后消费挑战（一次性），解析顶层 `id` 并查找凭证。
+   - 凭证不存在：无法得知所属账户，只累计 IP 维度失败并返回通用 401。
+   - 凭证存在：按用户 ID 哈希得到通行密钥账户维度键，**进入验签前**再检查账户维度锁定。
+3. 校验顶层凭证 `type` / `id` / `rawId` 自洽；`id` 必须非空。
+4. 校验 `clientDataJSON`：`type == "webauthn.get"`、`challenge`、`origin` 与注册一致；同样拒绝 `crossOrigin=true`，携带的 `topOrigin` 必须命中允许来源。
+5. 校验 `response.userHandle`：必须存在（非 `null`）、为合法 base64url，且解码后等于凭证所属用户的 `user_handle(user_id)`（`SHA-256(user_id)` 前 16 字节的 base64url）。缺失或不匹配均拒绝。
+6. 解析 `authenticatorData`：`rpIdHash == SHA256(RP_ID)`，强制 `UP=1`、`UV=1`。
+7. 签名输入为 `authenticatorData || SHA256(clientDataJSON 原始字节)`；用数据库中的 COSE 公钥和 `alg` 验签。
+8. 计数器策略（按注册时记录的 `backup_eligible` 分层）：
    - `backup_eligible = true`（可同步凭证）：计数停滞 / 回退只记审计，不阻断登录；恒为 0 视为正常。
    - `backup_eligible = false`（设备绑定凭证）：出现过正计数后新值不严格递增（含回到 0）视为克隆信号，先写审计再拒绝登录。
    - 历史数据 `backup_eligible = NULL`：仅在双方计数均非 0 时比较，异常时按非同步凭证阻断。
    - 计数器异常会先写入 `passkey_counter_regression` 审计（含策略与是否阻断），再决定是否返回错误。
-8. 断言通过后才检查账户状态：`disabled` 账户拒绝登录并吊销全部会话；通过后更新 `sign_count`、`backup_state`、`last_login_at` 并建立会话。
-9. 每次登录刷新 `backup_state`（BE 与 BS 同时为 1 才记为已备份）。
+9. 失败限流：凭证存在后，格式校验失败、验签失败或计数器阻断会同时累计**通行密钥账户维度**（用户 ID 哈希）与 IP 维度；任一维度累计 5 次开始锁定并返回 429 + `Retry-After`（30 秒起逐步退避，上限 15 分钟）。成功时只清除账户维度计数，保留 IP 维度，避免用自己账户的成功登录重置来源 IP 计数；账户键与密码登录分离，避免两种登录方式互相误锁。
+10. 断言通过后才检查账户状态：`disabled` 账户拒绝登录并吊销全部会话；通过后更新 `sign_count`、`backup_state`、`last_login_at` 并建立会话。
+11. 每次登录刷新 `backup_state`（BE 与 BS 同时为 1 才记为已备份）。
+
+应用层登录限流用于抬高伪造断言 / 撞库成本，不替代网关层的 L7 与流量型 DDoS 防护；`LoginLimiter` 在 Redis 故障时 fail-open，只记错误日志。
 
 ### 其它约束
 
@@ -80,7 +87,7 @@
 
 | 维度 | 评估结果 |
 | --- | --- |
-| 算法覆盖 | `COSEAlgorithm::secure_algs()` 返回 ES384、RS256、ES256；`EDDSA` 被注释（标注测试未完成）。`COSEKey` 解析的 OKP 分支同样被注释，`crypto-glue 0.2.3` 不含 Ed25519 依赖。**迁移到 0.6.3 不能补齐 Ed25519**。 |
+| 算法覆盖 | `COSEAlgorithm::secure_algs()` 返回 ES384、RS256、ES256；`EDDSA` 被注释（标注测试未完成）。`COSEKey` 能解析 OKP/Ed25519 公钥结构，但 `get_public_key()` 对 OKP 直接返回 `SshPublicKeyEDUnsupported`（`crypto-glue 0.2.3` 未直接支持 Ed25519/Ed448）；ES521（P-521）验签分支返回 `Ok(false)`；其余算法在 COSE 解析阶段拒绝。实际可验签算法仅 ES256、ES384、RS256（且 RSA 固定 2048 位模数、3 字节指数）。**迁移到 0.6.3 不能补齐 Ed25519**。 |
 | 协议与安全能力 | 覆盖 attestation 解析（Packed、TPM、Android Key、Apple 等）与可配置信任锚，规范细节覆盖更完整；适合需要证明链或希望减少自研解析面的场景。 |
 | 状态存储 | 注册/登录的 `PasskeyRegistration` / `PasskeyAuthentication` 状态需要服务端保存；序列化需开启 `danger-allow-state-serialisation` feature，意味着要替换当前 `FlowState { challenge }` 的 Redis 结构（可接受，挑战仅 5 分钟 TTL）。 |
 | 凭证存储 | 使用序列化的 `Passkey` / `Credential` 结构（含 COSE 公钥、counter、backup 标志、attestation 状态等），与当前 `user_passkeys` 的原始 COSE + 独立列不同；需要兼容读取已有凭证或做数据迁移，否则存量通行密钥会失效。 |
@@ -100,11 +107,12 @@
 
 ### 已确认有效的控制
 
-- 挑战：32 字节 `OsRng` 随机值、5 分钟 TTL、`GETDEL`/原子取出一次性消费；注册流程绑定用户，邮箱登录流程绑定用户。
-- 来源校验：`clientDataJSON.type`、`challenge`、`origin` 精确校验；`rpIdHash` 与配置的 `RP_ID` 绑定；生产 HTTPS 作为部署前置条件。
+- 挑战：32 字节 `OsRng` 随机值、5 分钟 TTL、`GETDEL`/原子取出一次性消费；注册流程绑定用户，登录统一走发现式流程并在验签前要求 `userHandle` 与凭证所属用户一致。
+- 来源校验：`clientDataJSON.type`、`challenge`、`origin` 精确校验；显式拒绝 `crossOrigin=true`，携带的 `topOrigin` 必须命中允许来源；`rpIdHash` 与配置的 `RP_ID` 绑定；生产 HTTPS 作为部署前置条件。
 - 用户验证：注册与登录都强制 `UP=1` 且 `UV=1`，不强制 UV 的认证器会被拒绝。
-- 配方一致性：`alg` 列与 COSE 公钥内 `alg` 必须一致；注册选项不公布未支持算法。
-- 账户保护：禁用账户的断言即使验签通过也不会创建会话；最后一枚凭证在无密码时不能删除。
+- 配方一致性：`alg` 列与 COSE 公钥内 `alg` 必须一致；注册与登录均校验公钥结构；注册选项不公布未支持算法。
+- 账户保护：禁用账户的断言即使验签通过也不会创建会话；最后一枚凭证在无密码时不能删除；注册凭证使用单条 `ON CONFLICT DO NOTHING` 写入，并发同 ID 不会覆盖既有凭证。
+- 登录限流：通行密钥登录失败接入 `LoginLimiter` 的 IP 与账户（用户 ID 哈希）双维度计数，锁定返回 429 + `Retry-After`；成功只清账户维度，保留 IP 维度。
 - 审计：注册、删除、计数器异常写入 `audit_logs`；审计失败不阻断业务但记录错误日志。
 
 ### 本轮已修复 / 加固
@@ -116,6 +124,12 @@
 | 未校验顶层 `id` / `rawId` / `type` 与 `authData` 凭证 ID 的一致性 | 注册要求顶层 `id` 解码后等于 `authData` 凭证 ID；注册与登录均校验 `type=public-key`、`id`/`rawId` 一致 |
 | RSA 公钥未限制位数 / 指数 | 限制 2048–8192 位、指数为 ≥3 的奇数（≤8 字节）；并校验 `kty=3` |
 | 文档未明确算法矩阵、attestation 边界与迁移评估 | 新增本文，并在 README / 架构文档中链接 |
+| 注册时只校验算法白名单，未校验 COSE 公钥结构且允许空凭证 ID | 抽出 `validate_cose_key()` / `parse_cose_public_key()` 在注册阶段完整解析校验公钥；顶层与 `authData` 内凭证 ID 均要求非空；补充无效 P-256 点、弱 RSA、空 ID 注册测试 |
+| 未检查 `clientDataJSON.crossOrigin` / `topOrigin` | 显式拒绝 `crossOrigin=true`；`topOrigin` 若出现必须命中允许来源；补充测试 |
+| 通行密钥登录断言无失败限流 | `passkey_login_finish` 接入 `LoginLimiter`，按 IP 与用户 ID 哈希账户两个维度计数，锁定返回 429 + `Retry-After`；成功只清账户维度 |
+| 登录 `begin` 按邮箱返回明确错误或凭证列表，形成账户枚举 Oracle | 移除邮箱参数与定向分支，统一返回发现式登录选项（`allowCredentials=[]`），响应不依赖账户是否存在 |
+| 忽略断言 `response.userHandle` | 发现式登录强制要求 `userHandle` 存在，并与凭证所属用户的 `user_handle(user_id)` 比对；缺失、格式错误或不匹配均拒绝 |
+| 注册 `finish` 先查后插的 check-then-insert 竞态 | 改为单条 `INSERT ... ON CONFLICT (id) DO NOTHING RETURNING ...`；冲突返回 409，不覆盖既有记录，也不在失败前产生审计噪音 |
 
 ### 残余风险与后续建议
 
@@ -123,18 +137,22 @@
 2. **Attestation 不可信**：`aaguid` 与设备型号不可作为安全依据；若未来需要设备白名单或企业证明，必须引入信任链校验。
 3. **同步凭证克隆检测有限**：同步到云端的多设备通行密钥计数器不可靠，服务端无法通过计数器检测其克隆；这是 WebAuthn 通行密钥的固有局限。建议对 `passkey_counter_regression` 审计配置告警，并关注异常 `blocked=true` 事件。
 4. **设备绑定凭证的严格计数器策略**：计数器停滞/回退会被拒绝，可能误伤不维护计数器但声明 `backup_eligible=false` 的认证器；若线上出现此类兼容问题，需要评估是否调整策略并保留审计。
-5. **登录接口未接入密码登录的失败限流**：`/api/passkeys/login/finish` 依赖签名不可伪造与一次性挑战，但未像密码登录那样接入 IP/账户失败计数，面对大量伪造断言请求时缺少应用层限流；建议后续补充或由网关层限流。
-6. **WebAuthn 扩展/高级特性未使用**：未解析认证器扩展输出，也未支持企业证明、条件 UI 等；不影响当前通行密钥核心登录流程。
-7. **配置依赖**：`RP_ID` / `RP_ORIGIN` / `EXTRA_ORIGINS` 配错会导致注册或登录全部失败；生产必须 HTTPS 且与访问域名严格一致。
+5. **WebAuthn 扩展/高级特性未使用**：未解析认证器扩展输出，也未支持企业证明、条件 UI 等；不影响当前通行密钥核心登录流程。
+6. **配置依赖**：`RP_ID` / `RP_ORIGIN` / `EXTRA_ORIGINS` 配错会导致注册或登录全部失败；生产必须 HTTPS 且与访问域名严格一致。
+7. **分布式 / 流量型攻击**：应用层按 IP 与账户维度的失败限流不等同于网关 L7 防护；生产部署仍需在边缘层配置总量与异常流量限制。
 
 ### 测试覆盖
 
-`server/src/passkey.rs` 的单元测试覆盖：
+`server/src/passkey.rs`、`server/src/login_limit.rs` 的单元测试覆盖：
 
 - ES256 注册与断言往返、挑战 / 来源 / rpId 不匹配、签名篡改；
 - EdDSA（Ed25519）注册与断言往返、签名篡改、换密钥伪造、`alg` 不匹配、缺少 UV；
 - 强制 UV（P-256 与 Ed25519）；
 - `attestationObject` 非 `none` / 非空 `attStmt` 拒绝，顶层凭证 ID / rawId / type 不一致拒绝；
+- 注册阶段拒绝无效 P-256 曲线点、弱 RSA 公钥与空凭证 ID；
+- `clientDataJSON` 拒绝 `crossOrigin=true` 与非法 `topOrigin`；
+- 断言 `userHandle` 正确通过，缺失 / `null` / 指向其他用户 / 非法编码拒绝；
 - 注册选项公布的算法与 `attestation=none`、`userVerification=required`；
 - 算法白名单（如 ES384 拒绝）与 RSA 位数 / 指数边界；
-- `backup_eligible` / `backup_state` / `aaguid` 解析与计数器分层策略。
+- `backup_eligible` / `backup_state` / `aaguid` 解析与计数器分层策略；
+- 通行密钥账户限流键不泄露用户 ID 且不与密码登录账户键冲突。

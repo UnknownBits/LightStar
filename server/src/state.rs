@@ -12,7 +12,7 @@ pub struct AppState {
     pub flows: Arc<FlowStore>,
     /// 登录会话：删掉一条记录即等于立即吊销该登录。
     pub sessions: Arc<SessionStore>,
-    /// 密码登录失败限流；按账户与来源 IP 双维度计数。
+    /// 登录失败限流（密码与通行密钥）；按账户/用户与来源 IP 双维度计数。
     pub login_limiter: LoginLimiter,
     /// 帖子与评论写入限流；按用户固定窗口计数。
     pub content_limiter: crate::content_limit::ContentLimiter,

@@ -304,11 +304,8 @@ export const api = {
     credential: unknown
     label?: string
   }) => post<PasskeyView>('/passkeys/register/finish', payload),
-  passkeyLoginBegin: (email?: string) =>
-    post<{ flow_id: string; public_key: unknown }>(
-      '/passkeys/login/begin',
-      email ? { email } : {},
-    ),
+  passkeyLoginBegin: () =>
+    post<{ flow_id: string; public_key: unknown }>('/passkeys/login/begin', {}),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
   /** 用户列表。邮箱只在持有 user:email:read 时才出现在响应里。 */

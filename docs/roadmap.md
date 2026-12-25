@@ -13,11 +13,11 @@
 
 ## P1：安全与稳定性
 
-- [ ] 注册与删除通行密钥的 TOCTOU：把“检查数量 + 写入/删除”收进事务，或依赖数据库约束。
+- [ ] 删除最后一枚通行密钥的 TOCTOU：把“检查数量 + 删除”收进事务，或依赖数据库约束（注册凭证的 check-then-insert 竞态已由 `ON CONFLICT DO NOTHING` 修复）。
 - [x] 登录限流：按 IP 与账户双维度，失败计数放 Redis（未配置时内存），带冷却与退避。
 - [x] 优雅退出：`axum::serve(...).with_graceful_shutdown(...)`，停止接收新请求并等待在途请求。
 - [x] 账户状态变更审计：`disabled` / `active` / `unverified` 变化写入 `audit_logs`（`0005` 触发器，含直接 SQL 变更）。
-- [x] WebAuthn 算法矩阵与安全审计：补齐 EdDSA（Ed25519），仅接受 `attestation=none`，补齐凭证 ID 一致性与 RSA 边界校验，完成 `webauthn-rs 0.6.3` 迁移评估（见 [`webauthn.md`](./webauthn.md)）。
+- [x] WebAuthn 算法矩阵、安全审查与审计：补齐 EdDSA（Ed25519），仅接受 `attestation=none`；完成注册公钥结构 / 空凭证 ID、`crossOrigin` / `topOrigin`、发现式登录与 `userHandle`、通行密钥登录失败限流、注册 `ON CONFLICT` 竞态加固，并完成 `webauthn-rs 0.6.3` 迁移评估（见 [`webauthn.md`](./webauthn.md)）。
 - [x] 清理测试残留账户（`verify-test-*`、`verify-flow-*`、`verify-edge-*`、`status-test-*`、`auth-test-*`、`repo-test-*`；保留用户确认的两个示例账户）。
 - [ ] CI：`cargo fmt --check`、`cargo test`、`cargo clippy -D warnings`、前端 `npm run build`。
 

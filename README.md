@@ -67,6 +67,8 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 - 支持 ES256、RS256 与 EdDSA（Ed25519）；注册选项会同时公布三种算法，Ed25519 使用 `verify_strict` 验签。
 - 仅接受 `attestation = none`（`fmt = none` 且 `attStmt` 为空），不校验证书链或 FIDO MDS，`aaguid` 只作信息记录。
 - 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
+- 登录 `begin` 统一返回发现式选项（不按邮箱查询或泄露该账户的凭证列表）；断言必须携带与凭证所属用户一致的 `userHandle`。注册阶段会完整校验 COSE 公钥结构并拒绝空凭证 ID；`clientDataJSON.crossOrigin=true` 或非法 `topOrigin` 一律拒绝。
+- 通行密钥登录失败接入 `LoginLimiter`（IP + 用户维度），连续失败返回 429 与 `Retry-After`；成功只清账户维度，保留 IP 维度。
 - 服务端强制校验认证器数据中的 UV 标志：认证器必须支持 PIN、指纹或面容等用户验证。
 - 算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs 0.6.3` 迁移评估见 [`docs/webauthn.md`](docs/webauthn.md)。
 

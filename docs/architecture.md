@@ -46,7 +46,7 @@ server/src/
 ├── mailer/          SMTP 与邮件服务商 API，密钥加解密
 ├── session/         会话存储（内存 / Redis）
 ├── flow.rs          WebAuthn 挑战存储（内存 / Redis）
-├── login_limit.rs   密码登录失败限流（内存 / Redis，账户 + IP 双维度）
+├── login_limit.rs   登录失败限流（密码 / 通行密钥，内存 / Redis，账户 + IP 双维度）
 ├── permissions.rs   权限常量、角色层级、有效权限计算
 ├── models.rs        数据库行类型与对外 DTO
 ├── post_tests.rs    帖子系统真实 PostgreSQL + Router 集成测试

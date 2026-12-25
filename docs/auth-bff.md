@@ -81,12 +81,14 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 
 ## 登录限流
 
-密码登录按「账户」与「来源 IP」双维度计数，失败次数与锁定放 Redis（未配置 `REDIS_URL` 时退回进程内存）：
+密码登录与通行密钥登录共用 `LoginLimiter`，按「账户」与「来源 IP」双维度计数，失败次数与锁定放 Redis（未配置 `REDIS_URL` 时退回进程内存）：
 
 - 15 分钟窗口内累计失败 5 次开始锁定；首次 30 秒，之后每继续失败一次翻倍，最长 15 分钟。
-- 锁定期内直接返回 429 和 `Retry-After`，不再校验密码。
-- 未知邮箱、未设置密码的账户同样计数，避免通过「是否被限流」推断账户是否存在。
-- 登录成功后只清账户维度计数，保留 IP 维度，防止攻击者用自己名下账户重置来源 IP 计数。
+- 锁定期内直接返回 429 和 `Retry-After`；密码登录不再校验密码，通行密钥登录在验签前拒绝。
+- 密码登录账户键为规范化邮箱哈希（`account`），通行密钥登录账户键为凭证所属用户 ID 哈希（`passkey:user`），两者隔离，避免一种登录方式的失败误锁另一种。
+- 未知邮箱、未设置密码的账户同样计数，避免通过「是否被限流」推断账户是否存在。通行密钥登录找不到凭证时无法确定所属账户，仅计 IP 维度并返回通用 401。
+- 通行密钥 `begin` 统一为发现式流程（不按邮箱查询或返回凭证列表）；`finish` 校验断言后还会强制 `response.userHandle` 与凭证所属用户一致，失败与计数器阻断同样计入限流。
+- 任一登录方式成功后只清对应账户维度计数，保留 IP 维度，防止攻击者用自己名下账户重置来源 IP 计数。
 - 来源 IP 优先取 `X-Forwarded-For` 最后一跳（Caddy 追加的真实来源），没有时使用 TCP 对端地址。
 - Redis 故障时记录错误日志并放行（fail-open），限流组件不可用不应阻断所有正常登录。
 
@@ -195,7 +197,7 @@ Redis key 设计（统一前缀 `lightstar`）：
   TTL = 7 天，每次命中请求刷新。
 - `lightstar:user:<user_id>:sessions`：Hash，字段 `公开句柄 -> sid`，TTL = 30 天，
   用于设备列表和按句柄吊销；列表时顺手清理过期索引。
-- `lightstar:login:fail:account:<sha256>` / `lightstar:login:fail:ip:<ip>`：String 失败计数，
+- `lightstar:login:fail:account:<sha256>` / `lightstar:login:fail:ip:<ip>` / `lightstar:login:fail:passkey:user:<sha256>`：String 失败计数，
   TTL = 15 分钟；对应 `:lock` 键存在时表示处于锁定，TTL 为剩余锁定秒数。
 
 `created_at` 在代码里强制 30 天绝对上限：即使会话一直活跃、Redis TTL 一直续期，
@@ -223,4 +225,4 @@ Redis key 设计（统一前缀 `lightstar`）：
 
 ## WebAuthn 实现边界
 
-通行密钥协议校验位于 `server/src/passkey.rs`，支持 ES256、RS256 与 EdDSA（Ed25519），仅接受 `attestation = none`，不做证书链信任校验；算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs` 迁移评估见 [`webauthn.md`](./webauthn.md)。
+通行密钥协议校验位于 `server/src/passkey.rs`，支持 ES256、RS256 与 EdDSA（Ed25519），仅接受 `attestation = none`，不做证书链信任校验；注册阶段校验完整 COSE 公钥结构与非空凭证 ID，登录统一走发现式流程并强制校验 `userHandle`，失败接入 IP / 用户双维度限流。算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs` 迁移评估见 [`webauthn.md`](./webauthn.md)。

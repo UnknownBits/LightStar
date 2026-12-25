@@ -49,12 +49,14 @@ pub struct NewPasskey<'a> {
     pub backup_state: bool,
 }
 
-pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<PasskeyRow> {
+/// 写入新凭证；凭证 ID 已存在时不覆盖、返回 `None`（并发注册由主键冲突判定）。
+pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<Option<PasskeyRow>> {
     Ok(sqlx::query_as::<_, PasskeyRow>(sql(format!(
         "INSERT INTO {PASSKEYS} \
          (id, user_id, label, public_key, alg, sign_count, transports, \
           aaguid, backup_eligible, backup_state) \
          VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9, $10) \
+         ON CONFLICT (id) DO NOTHING \
          RETURNING {PASSKEY_COLUMNS}"
     )))
     .bind(key.id)
@@ -67,7 +69,7 @@ pub async fn insert_passkey(db: &Db, key: NewPasskey<'_>) -> ApiResult<PasskeyRo
     .bind(key.aaguid)
     .bind(key.backup_eligible)
     .bind(key.backup_state)
-    .fetch_one(db.pool())
+    .fetch_optional(db.pool())
     .await?)
 }
 

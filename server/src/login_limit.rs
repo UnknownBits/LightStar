@@ -1,6 +1,9 @@
-//! 密码登录失败限流。
+//! 登录失败限流（密码登录与通行密钥登录共用）。
 //!
 //! 按「账户」与「来源 IP」两个维度计数：
+//! - 密码登录：账户维度以规范化邮箱哈希为键；
+//! - 通行密钥登录：账户维度以凭证所属用户 ID 哈希为键（`passkey_user_key`），
+//!   与密码登录键隔离，避免一种登录方式的失败误锁另一种方式；
 //! - 15 分钟窗口内累计失败达到 5 次后开始锁定；
 //! - 首次锁定 30 秒，之后每继续失败一次翻倍，最长 15 分钟；
 //! - 配置 `REDIS_URL` 时计数存 Redis（多实例共享），否则退回进程内存；
@@ -221,6 +224,15 @@ pub fn ip_key(ip: &str) -> String {
     format!("{KEY_PREFIX}:ip:{ip}")
 }
 
+/// 通行密钥账户维度：基于用户 ID 哈希，和邮箱登录的账户键分开，避免误共享锁定。
+pub fn passkey_user_key(user_id: &str) -> String {
+    let digest = Sha256::digest(user_id.as_bytes());
+    format!(
+        "{KEY_PREFIX}:passkey:user:{}",
+        URL_SAFE_NO_PAD.encode(digest)
+    )
+}
+
 fn lock_key(key: &str) -> String {
     format!("{key}:lock")
 }
@@ -287,6 +299,14 @@ mod tests {
         assert!(!key.contains("alice"));
         assert!(!key.contains("example.com"));
         assert_ne!(key, account_key("bob@example.com"));
+    }
+
+    #[test]
+    fn passkey_user_key_does_not_leak_user_id_or_collide_with_email_key() {
+        let key = passkey_user_key("11111111-2222-3333-4444-555555555555");
+        assert!(!key.contains("11111111"));
+        assert_ne!(key, account_key("11111111-2222-3333-4444-555555555555"));
+        assert_ne!(key, passkey_user_key("other-user"));
     }
 
     /// 需要真实 Redis：

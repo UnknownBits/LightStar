@@ -1,27 +1,23 @@
 //! 通行密钥（WebAuthn）注册、登录与凭据管理。
 
-use axum::extract::{Path, State};
+use std::net::{IpAddr, SocketAddr};
+
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::common::{build_session, start_session};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
 use crate::flow::FlowState;
+use crate::login_limit;
 use crate::models::{PasskeyRow, PasskeyView, SessionResponse};
 use crate::passkey::{self, PublicKey};
 use crate::repo;
 use crate::state::AppState;
-
-/// WebAuthn 的 user handle：由用户 ID 派生的稳定、不可逆的 16 字节标识。
-fn user_handle(user_id: &str) -> String {
-    let digest = Sha256::digest(user_id.as_bytes());
-    passkey::b64url(&digest[..16])
-}
 
 fn transports_of(credential: &Value) -> Option<String> {
     let list = credential
@@ -66,7 +62,7 @@ pub async fn passkey_register_begin(
         &state.rp_name,
         &state.rp_id,
         &challenge,
-        &user_handle(&user.id),
+        &passkey::user_handle(&user.id),
         &account.email,
         &account.display_name,
         exclude,
@@ -113,13 +109,6 @@ pub async fn passkey_register_finish(
         &state.rp_id,
     )?;
 
-    if let Some(existing) = repo::passkey_by_id(&state.db, &verified.credential_id).await? {
-        if existing.user_id != user.id {
-            return Err(ApiError::conflict("该通行密钥已绑定到其他账户"));
-        }
-        return Err(ApiError::conflict("该通行密钥已经注册过了"));
-    }
-
     let label = req
         .label
         .as_deref()
@@ -129,6 +118,8 @@ pub async fn passkey_register_finish(
         .unwrap_or_else(|| "我的通行密钥".to_string());
 
     let public_key = verified.public_key;
+    // 单条 INSERT ... ON CONFLICT DO NOTHING：并发注册同一凭证 ID 时只有一个成功，
+    // 不会出现先查后插之间的覆盖窗口。
     let row = repo::insert_passkey(
         &state.db,
         repo::NewPasskey {
@@ -144,7 +135,8 @@ pub async fn passkey_register_finish(
             backup_state: verified.backup_state,
         },
     )
-    .await?;
+    .await?
+    .ok_or_else(|| ApiError::conflict("该通行密钥已经注册过了"))?;
 
     tracing::info!(
         user = %user.id,
@@ -202,72 +194,70 @@ pub struct FinishRequest {
     pub label: Option<String>,
 }
 
-#[derive(Deserialize)]
-pub struct PasskeyLoginBeginRequest {
-    /// 可选：传入邮箱时只展示该用户的通行密钥；不传则使用发现式凭据。
-    #[serde(default)]
-    pub email: Option<String>,
-}
-
-pub async fn passkey_login_begin(
-    State(state): State<AppState>,
-    Json(req): Json<PasskeyLoginBeginRequest>,
-) -> ApiResult<Json<Value>> {
+/// 登录开始统一走发现式流程：不按邮箱查询用户，也不返回该账户的凭证列表，
+/// 避免「邮箱/凭证是否存在」的响应差异形成账户枚举 Oracle。
+pub async fn passkey_login_begin(State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let challenge = passkey::new_challenge();
-    let email = req
-        .email
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-
-    let (flow, allow) = if let Some(email) = email {
-        let email = email.to_lowercase();
-        let user = repo::user_by_email(&state.db, &email)
-            .await?
-            .ok_or_else(|| ApiError::unauthorized("该邮箱没有可用的通行密钥"))?;
-        let rows = repo::passkeys_for_user(&state.db, &user.id).await?;
-        if rows.is_empty() {
-            return Err(ApiError::unauthorized("该邮箱没有可用的通行密钥"));
-        }
-        let allow = rows.iter().map(allow_entry).collect::<Vec<_>>();
-        (
-            FlowState::Authenticate {
-                user_id: user.id,
-                challenge: challenge.clone(),
-            },
-            allow,
-        )
-    } else {
-        // allowCredentials 为空时，浏览器会展示当前站点所有可发现的通行密钥。
-        (
-            FlowState::DiscoverAuthenticate {
-                challenge: challenge.clone(),
-            },
-            vec![],
-        )
+    let flow = FlowState::DiscoverAuthenticate {
+        challenge: challenge.clone(),
     };
-
-    let options = passkey::authentication_options(&state.rp_id, &challenge, allow);
+    // allowCredentials 为空时，浏览器会展示当前站点所有可发现的通行密钥。
+    let options = passkey::authentication_options(&state.rp_id, &challenge, vec![]);
     let flow_id = Uuid::new_v4().to_string();
     state.flows.put(flow_id.clone(), flow).await?;
 
     Ok(Json(json!({ "flow_id": flow_id, "public_key": options })))
 }
 
+fn rate_limited(retry_after: u64) -> ApiError {
+    ApiError::too_many_requests_after(
+        format!("尝试次数过多，请 {retry_after} 秒后再试"),
+        retry_after,
+    )
+}
+
+/// 通行密钥登录失败在账户与 IP 两个维度计数；任一维度触发锁定时留下告警日志。
+async fn record_passkey_login_failure(
+    state: &AppState,
+    account_key: Option<&str>,
+    ip_key: &str,
+    ip: IpAddr,
+) {
+    let account_lock = match account_key {
+        Some(key) => state.login_limiter.record_failure(key).await,
+        None => 0,
+    };
+    let ip_lock = state.login_limiter.record_failure(ip_key).await;
+    if account_lock > 0 || ip_lock > 0 {
+        tracing::warn!(
+            ip = %ip,
+            account_lock_secs = account_lock,
+            ip_lock_secs = ip_lock,
+            "通行密钥登录失败次数过多，已临时锁定"
+        );
+    }
+}
+
 pub async fn passkey_login_finish(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<FinishCredentialRequest>,
 ) -> ApiResult<(HeaderMap, Json<SessionResponse>)> {
+    let ip = super::account::client_ip(&headers, peer.ip());
+    let ip_key = login_limit::ip_key(&ip.to_string());
+    if let Some(retry_after) = state.login_limiter.locked_for(&ip_key).await {
+        return Err(rate_limited(retry_after));
+    }
+
     let flow = state
         .flows
         .take(&req.flow_id)
         .await?
         .ok_or_else(|| ApiError::bad_request("登录流程已过期，请重新开始"))?;
 
-    let (bound_user, challenge) = match flow {
-        FlowState::Authenticate { user_id, challenge } => (Some(user_id), challenge),
-        FlowState::DiscoverAuthenticate { challenge } => (None, challenge),
+    let challenge = match flow {
+        FlowState::DiscoverAuthenticate { challenge } => challenge,
         FlowState::Register { .. } => return Err(ApiError::bad_request("登录流程状态不匹配")),
     };
 
@@ -278,16 +268,21 @@ pub async fn passkey_login_finish(
         .ok_or_else(|| ApiError::bad_request("凭证缺少 id"))?
         .to_string();
 
-    let row = repo::passkey_by_id(&state.db, &credential_id)
-        .await?
-        .filter(|r| {
-            bound_user
-                .as_deref()
-                .map(|u| u == r.user_id)
-                .unwrap_or(true)
-        })
-        .ok_or_else(|| ApiError::unauthorized("凭证不存在或不属于该账户"))?;
+    let row = match repo::passkey_by_id(&state.db, &credential_id).await? {
+        Some(row) => row,
+        None => {
+            // 凭证不存在时无法得知所属账户，只记 IP 维度；仍消耗挑战并受限流保护。
+            record_passkey_login_failure(&state, None, &ip_key, ip).await;
+            return Err(ApiError::unauthorized("凭证不存在或不可用"));
+        }
+    };
     let user_id = row.user_id.clone();
+    let account_key = login_limit::passkey_user_key(&user_id);
+
+    // 查到凭证所属账户后、进入验签前检查账户锁定，避免锁定期间继续消耗验签 CPU。
+    if let Some(retry_after) = state.login_limiter.locked_for(&account_key).await {
+        return Err(rate_limited(retry_after));
+    }
 
     let stored = PublicKey {
         cose: row.public_key.clone(),
@@ -297,15 +292,22 @@ pub async fn passkey_login_finish(
     // 计数器超出 u32 只可能来自异常数据；饱和处理比截断取模更安全。
     let stored_count = u32::try_from(row.sign_count).unwrap_or(u32::MAX);
 
-    let outcome = passkey::verify_assertion(
-        &req.credential,
-        &challenge,
-        &state.allowed_origins,
-        &state.rp_id,
-        &stored,
+    let ctx = passkey::AssertionVerification {
+        expected_challenge: &challenge,
+        allowed_origins: &state.allowed_origins,
+        rp_id: &state.rp_id,
+        stored: &stored,
         stored_count,
-        row.backup_eligible,
-    )?;
+        backup_eligible: row.backup_eligible,
+        user_id: &user_id,
+    };
+    let outcome = match passkey::verify_assertion(&req.credential, &ctx) {
+        Ok(outcome) => outcome,
+        Err(err) => {
+            record_passkey_login_failure(&state, Some(&account_key), &ip_key, ip).await;
+            return Err(err);
+        }
+    };
 
     // 计数器异常先落审计，再按凭证类型决定是否阻断。
     // 同步型凭证的计数器不可靠，只记录风险；设备绑定凭证按克隆风险拒绝。
@@ -338,9 +340,13 @@ pub async fn passkey_login_finish(
         .await;
 
         if blocked {
+            record_passkey_login_failure(&state, Some(&account_key), &ip_key, ip).await;
             return Err(ApiError::unauthorized("检测到计数器异常，可能是克隆的凭证"));
         }
     }
+
+    // 验签与计数器检查通过后清除账户维度失败计数；IP 维度保留，防止跨账户撞库。
+    state.login_limiter.clear(&account_key).await;
 
     let user = repo::user_by_id(&state.db, &user_id)
         .await?

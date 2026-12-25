@@ -66,6 +66,12 @@ pub struct ClientData {
     pub type_field: String,
     pub challenge: String,
     pub origin: String,
+    /// 默认 false；为 true 表示在跨源 iframe 中发起的仪式，本站不支持。
+    #[serde(default)]
+    pub cross_origin: bool,
+    /// 跨源 iframe 场景下顶层页面来源；若出现也必须命中允许来源。
+    #[serde(default)]
+    pub top_origin: Option<String>,
 }
 
 /// 从 `response.clientDataJSON` 解析并校验 type / challenge / origin。
@@ -87,6 +93,14 @@ fn verify_client_data(
     }
     if !allowed_origins.iter().any(|o| o == &data.origin) {
         return Err(ApiError::bad_request("来源不合法"));
+    }
+    if data.cross_origin {
+        return Err(ApiError::bad_request("不支持跨源 WebAuthn 仪式"));
+    }
+    if let Some(top_origin) = &data.top_origin {
+        if !allowed_origins.iter().any(|o| o == top_origin) {
+            return Err(ApiError::bad_request("来源不合法"));
+        }
     }
     Ok(data)
 }
@@ -252,6 +266,9 @@ fn credential_id_bytes(credential: &serde_json::Value) -> ApiResult<Vec<u8>> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| ApiError::bad_request("凭证缺少 id"))?;
     let id_bytes = b64url_decode(id)?;
+    if id_bytes.is_empty() {
+        return Err(ApiError::bad_request("凭证 id 不能为空"));
+    }
     if let Some(raw_id) = credential.get("rawId").and_then(|v| v.as_str()) {
         if b64url_decode(raw_id)? != id_bytes {
             return Err(ApiError::bad_request("凭证 id 与 rawId 不一致"));
@@ -260,12 +277,17 @@ fn credential_id_bytes(credential: &serde_json::Value) -> ApiResult<Vec<u8>> {
     Ok(id_bytes)
 }
 
-fn verify_signature(
-    cose_bytes: &[u8],
-    signed: &[u8],
-    signature: &[u8],
-    expected_alg: i64,
-) -> ApiResult<()> {
+/// 已通过结构校验的 COSE 公钥。
+enum ParsedCoseKey {
+    Es256(P256Key),
+    Ed25519(Ed25519Key),
+    Rs256(RsaKey<Sha256>),
+}
+
+/// 解析并校验 COSE 公钥结构；注册与断言验签共用，避免畸形公钥先入库再在登录时失败。
+///
+/// 返回 `(公钥自描述的算法, 解析结果)`。
+fn parse_cose_public_key(cose_bytes: &[u8]) -> ApiResult<(i64, ParsedCoseKey)> {
     let cose: Cbor = ciborium::de::from_reader(cose_bytes)
         .map_err(|e| ApiError::bad_request(format!("COSE 公钥解析失败：{e}")))?;
     let map = match &cose {
@@ -273,12 +295,6 @@ fn verify_signature(
         _ => return Err(ApiError::bad_request("COSE 公钥格式不正确")),
     };
     let alg = cose_algorithm(&cose)?;
-    // 数据库单独存了 alg 列：与公钥自描述的算法不一致说明数据错位，必须失败而不是猜。
-    if alg != expected_alg {
-        return Err(ApiError::internal(format!(
-            "公钥算法不一致：记录为 {expected_alg}，公钥声明 {alg}"
-        )));
-    }
 
     match alg {
         ALG_ES256 => {
@@ -303,13 +319,7 @@ fn verify_signature(
             sec1.extend_from_slice(&y);
             let key =
                 P256Key::from_sec1_bytes(&sec1).map_err(|_| ApiError::bad_request("公钥无效"))?;
-
-            // 规范要求 DER 编码，但部分实现使用 64 字节原始格式，两种都接受。
-            let sig = P256Signature::from_der(signature)
-                .or_else(|_| P256Signature::from_slice(signature))
-                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
-            key.verify(signed, &sig)
-                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+            Ok((alg, ParsedCoseKey::Es256(key)))
         }
         ALG_EDDSA => {
             // OKP / Ed25519：kty=1, crv=6, x 为 32 字节压缩公钥
@@ -325,11 +335,7 @@ fn verify_signature(
                 .try_into()
                 .map_err(|_| ApiError::bad_request("Ed25519 公钥长度不合法"))?;
             let key = Ed25519Key::from_bytes(&x).map_err(|_| ApiError::bad_request("公钥无效"))?;
-            let sig = Ed25519Signature::try_from(signature)
-                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
-            // verify_strict 同时拒绝弱公钥与非规范签名，避免 Ed25519 延展性边界问题。
-            key.verify_strict(signed, &sig)
-                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+            Ok((alg, ParsedCoseKey::Ed25519(key)))
         }
         ALG_RS256 => {
             let kty = map_int(map, 1).and_then(as_int).unwrap_or(0);
@@ -367,13 +373,52 @@ fn verify_signature(
                     .map_err(|_| ApiError::bad_request("公钥无效"))?,
             )
             .map_err(|_| ApiError::bad_request("公钥无效"))?;
-            let sig = RsaSignature::try_from(signature)
-                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
-            RsaKey::<Sha256>::new(key)
-                .verify(signed, &sig)
-                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+            Ok((alg, ParsedCoseKey::Rs256(RsaKey::<Sha256>::new(key))))
         }
         _ => Err(ApiError::bad_request("暂不支持的签名算法")),
+    }
+}
+
+/// 仅校验公钥结构与算法，用于注册阶段提前拒绝畸形公钥。
+fn validate_cose_key(cose_bytes: &[u8]) -> ApiResult<i64> {
+    parse_cose_public_key(cose_bytes).map(|(alg, _)| alg)
+}
+
+fn verify_signature(
+    cose_bytes: &[u8],
+    signed: &[u8],
+    signature: &[u8],
+    expected_alg: i64,
+) -> ApiResult<()> {
+    let (alg, key) = parse_cose_public_key(cose_bytes)?;
+    // 数据库单独存了 alg 列：与公钥自描述的算法不一致说明数据错位，必须失败而不是猜。
+    if alg != expected_alg {
+        return Err(ApiError::internal(format!(
+            "公钥算法不一致：记录为 {expected_alg}，公钥声明 {alg}"
+        )));
+    }
+    match key {
+        ParsedCoseKey::Es256(key) => {
+            // 规范要求 DER 编码，但部分实现使用 64 字节原始格式，两种都接受。
+            let sig = P256Signature::from_der(signature)
+                .or_else(|_| P256Signature::from_slice(signature))
+                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
+            key.verify(signed, &sig)
+                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+        }
+        ParsedCoseKey::Ed25519(key) => {
+            let sig = Ed25519Signature::try_from(signature)
+                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
+            // verify_strict 同时拒绝弱公钥与非规范签名，避免 Ed25519 延展性边界问题。
+            key.verify_strict(signed, &sig)
+                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+        }
+        ParsedCoseKey::Rs256(key) => {
+            let sig = RsaSignature::try_from(signature)
+                .map_err(|_| ApiError::bad_request("签名格式不正确"))?;
+            key.verify(signed, &sig)
+                .map_err(|_| ApiError::unauthorized("签名校验失败"))
+        }
     }
 }
 
@@ -475,6 +520,9 @@ pub fn verify_registration(
         .credential_id
         .clone()
         .ok_or_else(|| ApiError::bad_request("缺少凭证 ID"))?;
+    if credential_id.is_empty() {
+        return Err(ApiError::bad_request("凭证 ID 不能为空"));
+    }
     if response_id != credential_id {
         return Err(ApiError::bad_request("凭证 ID 与认证器数据不一致"));
     }
@@ -482,9 +530,8 @@ pub fn verify_registration(
         .cose_key
         .clone()
         .ok_or_else(|| ApiError::bad_request("缺少公钥"))?;
-    let cose_value: Cbor = ciborium::de::from_reader(cose_bytes.as_slice())
-        .map_err(|e| ApiError::bad_request(format!("COSE 公钥解析失败：{e}")))?;
-    let alg = cose_algorithm(&cose_value)?;
+    // 注册阶段就校验完整公钥结构，避免畸形公钥入库后导致凭证永久不可用。
+    let alg = validate_cose_key(&cose_bytes)?;
 
     Ok(RegisteredCredential {
         credential_id: b64url(&credential_id),
@@ -585,18 +632,51 @@ impl CounterCheck {
     }
 }
 
+/// 凭证所属用户的 WebAuthn user handle：由用户 ID 派生的稳定、不可逆的 16 字节标识。
+///
+/// 注册时传给认证器，发现式登录时与断言响应中的 `userHandle` 比对。
+pub fn user_handle(user_id: &str) -> String {
+    let digest = Sha256::digest(user_id.as_bytes());
+    b64url(&digest[..16])
+}
+
+/// 断言校验所需的上下文。
+pub struct AssertionVerification<'a> {
+    pub expected_challenge: &'a str,
+    pub allowed_origins: &'a [String],
+    pub rp_id: &'a str,
+    pub stored: &'a PublicKey,
+    pub stored_count: u32,
+    pub backup_eligible: Option<bool>,
+    /// 凭证所属用户 ID，用于计算期望的 `userHandle`。
+    pub user_id: &'a str,
+}
+
+/// 校验断言响应中的 `userHandle` 与凭证所属用户一致。
+///
+/// 发现式登录没有在服务端预先绑定用户，规范要求认证器返回注册时保存的
+/// user handle；缺失、格式错误或不匹配都必须拒绝。
+fn verify_user_handle(response: &serde_json::Value, expected: &str) -> ApiResult<()> {
+    let raw = response
+        .get("userHandle")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| ApiError::bad_request("缺少 userHandle"))?;
+    let presented = b64url_decode(raw)?;
+    let expected =
+        b64url_decode(expected).map_err(|_| ApiError::internal("userHandle 计算失败"))?;
+    if presented != expected {
+        return Err(ApiError::unauthorized("userHandle 与凭证所属账户不一致"));
+    }
+    Ok(())
+}
+
 /// 校验断言响应，返回新的签名计数器与备份状态。
 ///
 /// 计数器回退不会在这里直接返回错误：调用方应检查 `outcome.counter`，
 /// 先记录审计，再决定是否拒绝。
 pub fn verify_assertion(
     credential: &serde_json::Value,
-    expected_challenge: &str,
-    allowed_origins: &[String],
-    rp_id: &str,
-    stored: &PublicKey,
-    stored_count: u32,
-    backup_eligible: Option<bool>,
+    ctx: &AssertionVerification<'_>,
 ) -> ApiResult<AssertionOutcome> {
     let response = credential
         .get("response")
@@ -611,9 +691,10 @@ pub fn verify_assertion(
     verify_client_data(
         client_data_b64,
         "webauthn.get",
-        expected_challenge,
-        allowed_origins,
+        ctx.expected_challenge,
+        ctx.allowed_origins,
     )?;
+    verify_user_handle(response, &user_handle(ctx.user_id))?;
 
     let auth_data_b64 = response
         .get("authenticatorData")
@@ -629,7 +710,7 @@ pub fn verify_assertion(
     let client_data_bytes = b64url_decode(client_data_b64)?;
 
     let auth_data = parse_auth_data(&auth_data_bytes)?;
-    check_rp_id(auth_data.rp_id_hash, rp_id)?;
+    check_rp_id(auth_data.rp_id_hash, ctx.rp_id)?;
 
     // 签名覆盖：authenticatorData || SHA256(clientDataJSON)
     let client_data_hash = Sha256::digest(&client_data_bytes);
@@ -637,15 +718,15 @@ pub fn verify_assertion(
     signed.extend_from_slice(&client_data_hash);
 
     // 公钥已经是原始字节，直接验签，不再经过 base64 解码。
-    verify_signature(&stored.cose, &signed, &signature, stored.alg)?;
+    verify_signature(&ctx.stored.cose, &signed, &signature, ctx.stored.alg)?;
 
     Ok(AssertionOutcome {
         sign_count: auth_data.sign_count,
         backup_state: auth_data.backup_state(),
         counter: CounterCheck {
-            stored: stored_count,
+            stored: ctx.stored_count,
             presented: auth_data.sign_count,
-            policy: CounterPolicy::from_backup_eligible(backup_eligible),
+            policy: CounterPolicy::from_backup_eligible(ctx.backup_eligible),
         },
     })
 }
@@ -709,6 +790,7 @@ mod tests {
     const RP_ID: &str = "localhost";
     const ORIGIN: &str = "http://localhost:8080";
     const CRED_ID: &[u8] = b"test-credential-id-0001";
+    const USER_ID: &str = "11111111-2222-3333-4444-555555555555";
 
     fn cose_key_bytes(key: &SigningKey) -> Vec<u8> {
         let point = key.verifying_key().to_sec1_point(false);
@@ -759,14 +841,28 @@ mod tests {
         fmt: &str,
         att_stmt: Cbor,
     ) -> serde_json::Value {
+        registration_payload_for_credential_id(
+            challenge, cose_key, flags, aaguid, fmt, att_stmt, CRED_ID,
+        )
+    }
+
+    fn registration_payload_for_credential_id(
+        challenge: &str,
+        cose_key: &[u8],
+        flags: u8,
+        aaguid: [u8; 16],
+        fmt: &str,
+        att_stmt: Cbor,
+        credential_id: &[u8],
+    ) -> serde_json::Value {
         let rp_hash = Sha256::digest(RP_ID.as_bytes());
         let mut auth_data = Vec::new();
         auth_data.extend_from_slice(&rp_hash);
         auth_data.push(flags);
         auth_data.extend_from_slice(&0u32.to_be_bytes());
         auth_data.extend_from_slice(&aaguid);
-        auth_data.extend_from_slice(&(CRED_ID.len() as u16).to_be_bytes());
-        auth_data.extend_from_slice(CRED_ID);
+        auth_data.extend_from_slice(&(credential_id.len() as u16).to_be_bytes());
+        auth_data.extend_from_slice(credential_id);
         auth_data.extend_from_slice(cose_key);
 
         let attestation = Cbor::Map(vec![
@@ -778,8 +874,8 @@ mod tests {
         ciborium::ser::into_writer(&attestation, &mut att_bytes).unwrap();
 
         serde_json::json!({
-            "id": b64url(CRED_ID),
-            "rawId": b64url(CRED_ID),
+            "id": b64url(credential_id),
+            "rawId": b64url(credential_id),
             "type": "public-key",
             "response": {
                 "clientDataJSON": client_data("webauthn.create", challenge),
@@ -851,6 +947,7 @@ mod tests {
                 "clientDataJSON": cdj,
                 "authenticatorData": b64url(auth_data),
                 "signature": b64url(signature),
+                "userHandle": user_handle(USER_ID),
             }
         })
     }
@@ -897,6 +994,25 @@ mod tests {
         }
     }
 
+    /// 断言校验上下文默认要求 `userHandle` 匹配测试用户。
+    fn assertion_ctx<'a>(
+        challenge: &'a str,
+        origins: &'a [String],
+        stored: &'a PublicKey,
+        stored_count: u32,
+        backup_eligible: Option<bool>,
+    ) -> AssertionVerification<'a> {
+        AssertionVerification {
+            expected_challenge: challenge,
+            allowed_origins: origins,
+            rp_id: RP_ID,
+            stored,
+            stored_count,
+            backup_eligible,
+            user_id: USER_ID,
+        }
+    }
+
     #[test]
     fn registration_and_assertion_roundtrip() {
         let key = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
@@ -916,12 +1032,13 @@ mod tests {
         let assertion = assertion_response(&challenge, &key, 1);
         let outcome = verify_assertion(
             &assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &stored,
-            0,
-            Some(verified.backup_eligible),
+            &assertion_ctx(
+                &challenge,
+                &origins,
+                &stored,
+                0,
+                Some(verified.backup_eligible),
+            ),
         )
         .unwrap();
         assert_eq!(outcome.sign_count, 1);
@@ -980,18 +1097,14 @@ mod tests {
 
         let cred = registration_response(&challenge, &key);
         let verified = verify_registration(&cred, &challenge, &origins, RP_ID).unwrap();
+        let stored = public_key_of(&verified);
 
         // 认证：UV 标志参与签名，缺失时同样必须拒绝。
         let no_uv_assertion = assertion_response_with_flags(&challenge, &key, 1, FLAG_UP);
         assert!(
             verify_assertion(
                 &no_uv_assertion,
-                &challenge,
-                &origins,
-                RP_ID,
-                &public_key_of(&verified),
-                0,
-                Some(verified.backup_eligible),
+                &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
             )
             .is_err(),
             "认证缺少 UV 必须被拒绝"
@@ -1000,12 +1113,7 @@ mod tests {
         let assertion = assertion_response(&challenge, &key, 1);
         let outcome = verify_assertion(
             &assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &public_key_of(&verified),
-            0,
-            Some(verified.backup_eligible),
+            &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
         )
         .unwrap();
         assert_eq!(outcome.sign_count, 1);
@@ -1032,6 +1140,7 @@ mod tests {
         );
 
         let verified = verify_registration(&cred, &challenge, &origins, RP_ID).unwrap();
+        let stored = public_key_of(&verified);
         let mut assertion = assertion_response(&challenge, &key, 1);
         // 篡改签名
         let bad = b64url(&[0u8; 64]);
@@ -1039,12 +1148,7 @@ mod tests {
         assert!(
             verify_assertion(
                 &assertion,
-                &challenge,
-                &origins,
-                RP_ID,
-                &public_key_of(&verified),
-                0,
-                Some(verified.backup_eligible),
+                &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
             )
             .is_err(),
             "签名被篡改必须被拒绝"
@@ -1062,14 +1166,10 @@ mod tests {
         let origins = vec![ORIGIN.to_string()];
         let challenge = new_challenge();
         let assertion = assertion_response(&challenge, key, presented);
+        let stored_key = public_key_of(registered);
         let outcome = verify_assertion(
             &assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &public_key_of(registered),
-            stored,
-            backup_eligible,
+            &assertion_ctx(&challenge, &origins, &stored_key, stored, backup_eligible),
         )
         .unwrap();
         assert_eq!(outcome.sign_count, presented);
@@ -1150,12 +1250,7 @@ mod tests {
         let assertion = ed25519_assertion_response(&challenge, &key, 1, FLAG_UP | FLAG_UV);
         let outcome = verify_assertion(
             &assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &stored,
-            0,
-            Some(false),
+            &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
         )
         .unwrap();
         assert_eq!(outcome.sign_count, 1);
@@ -1169,12 +1264,13 @@ mod tests {
         assert!(
             verify_assertion(
                 &tampered,
-                &challenge,
-                &origins,
-                RP_ID,
-                &stored,
-                0,
-                Some(false),
+                &assertion_ctx(
+                    &challenge,
+                    &origins,
+                    &stored,
+                    0,
+                    Some(verified.backup_eligible),
+                ),
             )
             .is_err(),
             "篡改 Ed25519 签名必须被拒绝"
@@ -1186,12 +1282,7 @@ mod tests {
         assert!(
             verify_assertion(
                 &forged,
-                &challenge,
-                &origins,
-                RP_ID,
-                &stored,
-                0,
-                Some(false),
+                &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
             )
             .is_err(),
             "非对应私钥签名的断言必须被拒绝"
@@ -1205,12 +1296,7 @@ mod tests {
         assert!(
             verify_assertion(
                 &assertion,
-                &challenge,
-                &origins,
-                RP_ID,
-                &wrong_alg,
-                0,
-                Some(false),
+                &assertion_ctx(&challenge, &origins, &wrong_alg, 0, Some(false)),
             )
             .is_err(),
             "alg 记录与公钥不一致必须被拒绝"
@@ -1219,8 +1305,11 @@ mod tests {
         // Ed25519 断言同样强制 UV。
         let no_uv = ed25519_assertion_response(&challenge, &key, 1, FLAG_UP);
         assert!(
-            verify_assertion(&no_uv, &challenge, &origins, RP_ID, &stored, 0, Some(false),)
-                .is_err(),
+            verify_assertion(
+                &no_uv,
+                &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
+            )
+            .is_err(),
             "Ed25519 断言缺少 UV 必须被拒绝"
         );
     }
@@ -1300,18 +1389,14 @@ mod tests {
             RP_ID,
         )
         .unwrap();
+        let stored = public_key_of(&verified);
 
         // 断言顶层 rawId 与 id 不一致同样拒绝。
         let mut bad_assertion = assertion_response(&challenge, &key, 1);
         bad_assertion["rawId"] = serde_json::json!(b64url(b"other-credential"));
         assert!(verify_assertion(
             &bad_assertion,
-            &challenge,
-            &origins,
-            RP_ID,
-            &public_key_of(&verified),
-            0,
-            Some(false),
+            &assertion_ctx(&challenge, &origins, &stored, 0, Some(false)),
         )
         .is_err());
     }
@@ -1355,5 +1440,162 @@ mod tests {
         let mut buf = Vec::new();
         ciborium::ser::into_writer(&even_exponent, &mut buf).unwrap();
         assert!(verify_signature(&buf, b"signed-data", &[0u8; 256], ALG_RS256).is_err());
+    }
+
+    #[test]
+    fn rejects_cross_origin_client_data_and_invalid_top_origin() {
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = "origin-test-challenge";
+
+        let valid = client_data("webauthn.get", challenge);
+        assert!(verify_client_data(&valid, "webauthn.get", challenge, &origins).is_ok());
+
+        // 本站没有跨源 iframe 业务：crossOrigin=true 一律拒绝。
+        let cross_origin = serde_json::json!({
+            "type": "webauthn.get",
+            "challenge": challenge,
+            "origin": ORIGIN,
+            "crossOrigin": true,
+            "topOrigin": ORIGIN,
+        });
+        let encoded = b64url(cross_origin.to_string().as_bytes());
+        assert!(
+            verify_client_data(&encoded, "webauthn.get", challenge, &origins).is_err(),
+            "crossOrigin=true 必须被拒绝"
+        );
+
+        // 若响应携带 topOrigin，也必须命中允许来源。
+        let bad_top_origin = serde_json::json!({
+            "type": "webauthn.get",
+            "challenge": challenge,
+            "origin": ORIGIN,
+            "crossOrigin": false,
+            "topOrigin": "https://evil.example",
+        });
+        let encoded = b64url(bad_top_origin.to_string().as_bytes());
+        assert!(
+            verify_client_data(&encoded, "webauthn.get", challenge, &origins).is_err(),
+            "不在允许来源内的 topOrigin 必须被拒绝"
+        );
+    }
+
+    #[test]
+    fn registration_rejects_malformed_public_key_and_empty_credential_id() {
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+        let flags = FLAG_UP | FLAG_UV | FLAG_AT;
+
+        // 算法在白名单内但 P-256 曲线点无效（全零点），注册阶段就必须拒绝。
+        let bad_p256 = Cbor::Map(vec![
+            (Cbor::Integer(1.into()), Cbor::Integer(2.into())),
+            (Cbor::Integer(3.into()), Cbor::Integer(ALG_ES256.into())),
+            (Cbor::Integer((-1).into()), Cbor::Integer(1.into())),
+            (Cbor::Integer((-2).into()), Cbor::Bytes(vec![0u8; 32])),
+            (Cbor::Integer((-3).into()), Cbor::Bytes(vec![0u8; 32])),
+        ]);
+        let mut bad_p256_bytes = Vec::new();
+        ciborium::ser::into_writer(&bad_p256, &mut bad_p256_bytes).unwrap();
+        let malformed = registration_payload(
+            &challenge,
+            &bad_p256_bytes,
+            flags,
+            [0u8; 16],
+            "none",
+            Cbor::Map(vec![]),
+        );
+        assert!(
+            verify_registration(&malformed, &challenge, &origins, RP_ID).is_err(),
+            "无效 P-256 公钥必须在注册阶段被拒绝"
+        );
+
+        // 1024 位 RSA 公钥同样必须在注册阶段因位数不足被拒绝。
+        let weak_rsa = Cbor::Map(vec![
+            (Cbor::Integer(1.into()), Cbor::Integer(3.into())),
+            (Cbor::Integer(3.into()), Cbor::Integer(ALG_RS256.into())),
+            (Cbor::Integer((-1).into()), Cbor::Bytes(vec![0xFF; 128])),
+            (Cbor::Integer((-2).into()), Cbor::Bytes(vec![1, 0, 1])),
+        ]);
+        let mut weak_rsa_bytes = Vec::new();
+        ciborium::ser::into_writer(&weak_rsa, &mut weak_rsa_bytes).unwrap();
+        let malformed = registration_payload(
+            &challenge,
+            &weak_rsa_bytes,
+            flags,
+            [0u8; 16],
+            "none",
+            Cbor::Map(vec![]),
+        );
+        assert!(
+            verify_registration(&malformed, &challenge, &origins, RP_ID).is_err(),
+            "弱 RSA 公钥必须在注册阶段被拒绝"
+        );
+
+        // 顶层 id 为空直接拒绝。
+        let empty_id = registration_payload_for_credential_id(
+            &challenge,
+            &bad_p256_bytes,
+            flags,
+            [0u8; 16],
+            "none",
+            Cbor::Map(vec![]),
+            b"",
+        );
+        assert!(verify_registration(&empty_id, &challenge, &origins, RP_ID).is_err());
+
+        // 顶层 id 非空、但 authData 内凭证 ID 为空，也必须拒绝。
+        let key = SigningKey::from_bytes(&[31u8; 32].into()).unwrap();
+        let cose = cose_key_bytes(&key);
+        let mut empty_auth_data_id = registration_payload_for_credential_id(
+            &challenge,
+            &cose,
+            flags,
+            [0u8; 16],
+            "none",
+            Cbor::Map(vec![]),
+            b"",
+        );
+        empty_auth_data_id["id"] = serde_json::json!(b64url(b"non-empty-id"));
+        empty_auth_data_id["rawId"] = serde_json::json!(b64url(b"non-empty-id"));
+        assert!(
+            verify_registration(&empty_auth_data_id, &challenge, &origins, RP_ID).is_err(),
+            "authData 内空凭证 ID 必须被拒绝"
+        );
+    }
+
+    #[test]
+    fn assertion_requires_matching_user_handle() {
+        let key = SigningKey::from_bytes(&[33u8; 32].into()).unwrap();
+        let origins = vec![ORIGIN.to_string()];
+        let challenge = new_challenge();
+        let registration = registration_response(&challenge, &key);
+        let verified = verify_registration(&registration, &challenge, &origins, RP_ID).unwrap();
+        let stored = public_key_of(&verified);
+        let assertion = assertion_response(&challenge, &key, 1);
+        let ctx = assertion_ctx(&challenge, &origins, &stored, 0, Some(false));
+
+        assert!(verify_assertion(&assertion, &ctx).is_ok());
+
+        // 发现式登录缺失 userHandle 必须拒绝。
+        let mut missing = assertion.clone();
+        missing["response"]
+            .as_object_mut()
+            .unwrap()
+            .remove("userHandle");
+        assert!(verify_assertion(&missing, &ctx).is_err());
+
+        // userHandle 为 null 同样视为缺失。
+        let mut null_handle = assertion.clone();
+        null_handle["response"]["userHandle"] = serde_json::Value::Null;
+        assert!(verify_assertion(&null_handle, &ctx).is_err());
+
+        // 指向其它账户的 userHandle 必须拒绝。
+        let mut wrong_handle = assertion.clone();
+        wrong_handle["response"]["userHandle"] = serde_json::json!(user_handle("other-user"));
+        assert!(verify_assertion(&wrong_handle, &ctx).is_err());
+
+        // 非法 base64url 格式必须拒绝。
+        let mut invalid_handle = assertion.clone();
+        invalid_handle["response"]["userHandle"] = serde_json::json!("%%%");
+        assert!(verify_assertion(&invalid_handle, &ctx).is_err());
     }
 }

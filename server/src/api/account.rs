@@ -99,7 +99,7 @@ pub struct LoginRequest {
 ///
 /// 生产部署只通过 Caddy 暴露应用端口，Caddy 会把真实来源追加到该头末尾；
 /// 客户端自带的伪造值只会在更前面，因此取最后一跳。本地直连时退回 TCP 对端。
-fn client_ip(headers: &HeaderMap, peer: IpAddr) -> IpAddr {
+pub(super) fn client_ip(headers: &HeaderMap, peer: IpAddr) -> IpAddr {
     headers
         .get("x-forwarded-for")
         .and_then(|value| value.to_str().ok())

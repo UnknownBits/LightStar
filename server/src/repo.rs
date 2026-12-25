@@ -106,13 +106,37 @@ mod tests {
             },
         )
         .await
-        .unwrap();
+        .unwrap()
+        .expect("首次插入应返回行");
 
         assert_eq!(row.public_key, cose, "BYTEA 往返必须无损");
         assert_eq!(row.alg, -7);
         assert_eq!(row.aaguid.as_deref(), Some(aaguid.as_str()));
         assert_eq!(row.backup_eligible, Some(true));
         assert_eq!(row.backup_state, Some(false));
+
+        // 重复凭证 ID 走 ON CONFLICT DO NOTHING，不得覆盖已有记录。
+        let duplicate = insert_passkey(
+            &db,
+            NewPasskey {
+                id: &credential_id,
+                user_id: &user.id,
+                label: "重复密钥",
+                public_key: b"overwrite",
+                alg: -257,
+                sign_count: 9,
+                transports: None,
+                aaguid: None,
+                backup_eligible: false,
+                backup_state: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(duplicate.is_none(), "重复插入应返回 None");
+        let unchanged = passkey_by_id(&db, &row.id).await.unwrap().unwrap();
+        assert_eq!(unchanged.public_key, cose);
+        assert_eq!(unchanged.label, "集成测试密钥");
 
         // 登录时应刷新计数器与备份状态
         update_passkey(&db, &row.id, 3, Some(true)).await.unwrap();
