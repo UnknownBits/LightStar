@@ -7,29 +7,9 @@ import UButton from '@/components/ui/UButton.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import { ApiError, api, type AuditLogEntry } from '@/api'
-import type { BadgeTone } from '@/utils/ui'
+import { AUDIT_EVENT_OPTIONS, auditEventLabel, auditEventTone } from '@/utils/audit'
 
 const PAGE_SIZE = 30
-
-const EVENT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: '全部事件' },
-  { value: 'passkey_registered', label: '通行密钥注册' },
-  { value: 'passkey_deleted', label: '通行密钥删除' },
-  { value: 'passkey_counter_regression', label: '通行密钥计数器回退' },
-  { value: 'account_status_changed', label: '账户状态变更' },
-  { value: 'email_verified', label: '邮箱已验证' },
-  { value: 'email_changed', label: '邮箱已变更' },
-  { value: 'authorization_updated', label: '角色与权限变更' },
-  { value: 'authorization_overrides_cleared', label: '清除个人权限覆盖' },
-  { value: 'post_moderated', label: '帖子版务操作' },
-  { value: 'post_deleted', label: '帖子删除' },
-  { value: 'post_comment_moderated', label: '评论版务操作' },
-  { value: 'post_category_managed', label: '帖子板块变更' },
-]
-
-const EVENT_LABELS: Record<string, string> = Object.fromEntries(
-  EVENT_OPTIONS.filter((option) => option.value).map((option) => [option.value, option.label]),
-)
 
 const logs = ref<AuditLogEntry[]>([])
 const nextCursor = ref<string | null>(null)
@@ -49,31 +29,6 @@ const applied = reactive({
 let requestGeneration = 0
 
 const hasAppliedFilters = computed(() => Boolean(applied.event || applied.userId))
-
-function eventLabel(event: string): string {
-  return EVENT_LABELS[event] ?? event
-}
-
-function eventTone(event: string): BadgeTone {
-  if (event === 'passkey_counter_regression') return 'danger'
-  if (
-    event === 'passkey_registered' ||
-    event === 'email_verified'
-  ) {
-    return 'success'
-  }
-  if (
-    event === 'passkey_deleted' ||
-    event === 'account_status_changed' ||
-    event === 'email_changed' ||
-    event === 'authorization_updated' ||
-    event === 'authorization_overrides_cleared' ||
-    event === 'post_deleted'
-  ) {
-    return 'warning'
-  }
-  return 'neutral'
-}
 
 function formatTime(value: string): string {
   return value ? new Date(value).toLocaleString() : '—'
@@ -148,7 +103,7 @@ onMounted(() => {
     <div class="table-toolbar audit-toolbar">
       <form class="filters" @submit.prevent="applyFilters">
         <select v-model="filters.event" aria-label="事件筛选">
-          <option v-for="option in EVENT_OPTIONS" :key="option.value" :value="option.value">
+          <option v-for="option in AUDIT_EVENT_OPTIONS" :key="option.value" :value="option.value">
             {{ option.label }}
           </option>
         </select>
@@ -187,8 +142,8 @@ onMounted(() => {
                 <small>#{{ log.id }}</small>
               </td>
               <td class="cell-event">
-                <UBadge :tone="eventTone(log.event)">{{ eventLabel(log.event) }}</UBadge>
-                <code v-if="eventLabel(log.event) !== log.event">{{ log.event }}</code>
+                <UBadge :tone="auditEventTone(log.event)">{{ auditEventLabel(log.event) }}</UBadge>
+                <code v-if="auditEventLabel(log.event) !== log.event">{{ log.event }}</code>
               </td>
               <td class="cell-id" :title="log.actor_id ?? undefined">
                 <code v-if="log.actor_id">{{ log.actor_id }}</code>

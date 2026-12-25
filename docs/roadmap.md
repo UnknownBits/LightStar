@@ -29,6 +29,7 @@
 - [ ] 继续拆分大页面：`AccountView.vue`（资料 / 密码 / 通行密钥 / 外观）可拆成独立面板。
 - [ ] `api.ts` 按领域拆分（auth / users / mail / permissions），保留统一 request 封装。
 - [x] 审计日志查询界面（只读，按事件与用户筛选；`GET /api/admin/audit-logs` 需要 `audit:read`）。
+- [x] 控制台概览仪表盘：仿 Apex Dashboard 核心组件（带迷你趋势图的统计卡片、ECharts 折线/环形图、目标进度、近期用户与动态），数据来自现有 `/api/users` 与 `/api/admin/audit-logs`。
 - [ ] 生产监控：健康检查、错误日志、数据库连接池与 Redis 指标。
 
 ## 已知限制

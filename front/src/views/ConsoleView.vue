@@ -11,6 +11,7 @@ import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import USegmented from '@/components/ui/USegmented.vue'
 import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
+import ConsoleOverview from '@/components/console/ConsoleOverview.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
@@ -174,21 +175,8 @@ const filteredUsers = computed(() => {
     )
   })
 })
-const recentUsers = computed(() => users.value.slice(0, 6))
-
-const overviewCards = computed(() => [
-  { label: '总用户数', value: users.value.length, tone: 'accent', icon: 'users' },
-  { label: '近 7 天注册', value: users.value.filter((u) => isRecent(u.created_at)).length, tone: 'success', icon: 'star' },
-  { label: '通行密钥账户', value: users.value.filter((u) => u.passkey_count > 0).length, tone: 'warning', icon: 'shield' },
-])
-
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
-}
-
-function isRecent(value?: string | null) {
-  if (!value) return false
-  return Date.now() - new Date(value).getTime() < 7 * 24 * 60 * 60 * 1000
 }
 
 function messageOf(err: unknown, fallback: string): string {
@@ -425,90 +413,13 @@ onMounted(() => {
 
         <UAlert v-if="error" variant="error" class="console__alert">{{ error }}</UAlert>
 
-        <template v-if="activeView === 'overview'">
-          <div v-if="auth.can('user:read')" class="stats-grid">
-            <Card v-for="card in overviewCards" :key="card.label" class="stat">
-              <template #head>
-                <span class="stat__icon" :class="`stat__icon--${card.tone}`" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                    <template v-if="card.icon === 'users'">
-                      <circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/>
-                    </template>
-                    <template v-else-if="card.icon === 'star'">
-                      <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>
-                    </template>
-                    <template v-else>
-                      <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>
-                    </template>
-                  </svg>
-                </span>
-                <span class="stat__label">{{ card.label }}</span>
-              </template>
-              <div class="stat__value">{{ card.value }}</div>
-            </Card>
-          </div>
-
-          <div
-            class="overview-grid"
-            :class="{ 'overview-grid--single': !auth.can('user:read') }"
-          >
-            <Card v-if="auth.can('user:read')" title="近期用户" icon="🕘">
-              <div class="recent-head">
-                <span>用户</span>
-                <span>注册时间</span>
-              </div>
-              <ul class="recent">
-                <li v-for="row in recentUsers" :key="row.id">
-                  <div class="recent-user">
-                    <ULink :to="`/user/${row.id}`">{{ row.display_name }}</ULink>
-                    <small :title="row.email">{{ row.email ?? '—' }}</small>
-                  </div>
-                  <span class="recent-date">{{ formatDate(row.created_at) }}</span>
-                </li>
-              </ul>
-              <p v-if="!recentUsers.length" class="intro">暂无用户数据。</p>
-            </Card>
-
-            <Card title="快捷操作" icon="⚡">
-              <div class="quick">
-                <UButton v-if="auth.can('user:read')" size="small" @click="activeView = 'users'">
-                  查看用户列表
-                </UButton>
-                <UButton
-                  v-if="auth.can('post:moderate')"
-                  size="small"
-                  @click="activeView = 'post-moderation'"
-                >
-                  帖子管理
-                </UButton>
-                <UButton
-                  v-if="auth.can('post:category:manage')"
-                  size="small"
-                  @click="activeView = 'post-categories'"
-                >
-                  管理帖子板块
-                </UButton>
-                <UButton
-                  v-if="auth.can('audit:read')"
-                  size="small"
-                  @click="activeView = 'audit-logs'"
-                >
-                  审计日志
-                </UButton>
-                <UButton
-                  v-if="auth.can('user:read')"
-                  size="small"
-                  outline
-                  @click="load"
-                  :disabled="loading"
-                >
-                  刷新数据
-                </UButton>
-                <ULink to="/posts">社区帖子广场 →</ULink>
-              </div>
-            </Card>
-          </div>
-        </template>
+        <ConsoleOverview
+          v-if="activeView === 'overview'"
+          :users="users"
+          :loading="loading"
+          @navigate="activeView = $event"
+          @refresh="load"
+        />
 
         <template v-else-if="activeView === 'users'">
           <Card title="用户列表" icon="👥" class="user-card">
@@ -811,37 +722,6 @@ onMounted(() => {
 .console__alert { margin-bottom: 12px; }
 .console__actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 
-.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
-.stat__icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; border-radius: 10px;
-  background: var(--accent-10); color: var(--accent);
-}
-.stat__icon svg { width: 18px; height: 18px; }
-.stat__icon--success { color: var(--success); background: var(--success-10); }
-.stat__icon--warning { color: var(--warning); background: var(--warning-10); }
-.stat__label { color: var(--text); font-size: 13px; font-weight: 600; }
-.stat__value { margin-top: 6px; color: var(--text); font-size: 28px; font-weight: 700; line-height: 1.2; }
-
-.overview-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr); gap: 14px; margin-top: 16px; }
-.overview-grid--single { grid-template-columns: minmax(0, 1fr); }
-.recent-head, .recent li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(140px, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.recent-head { color: var(--text-muted); font-size: 11px; font-weight: 600; padding-top: 0; }
-.recent { display: flex; flex-direction: column; list-style: none; }
-.recent li:last-child { border-bottom: 0; }
-.recent-user { min-width: 0; }
-.recent strong { display: block; color: var(--text); font-size: 13px; }
-.recent small { display: block; color: var(--text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent-date { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-.quick { display: flex; flex-direction: column; gap: 8px; }
-
 .user-card { width: 100%; }
 .console-main .page-header { margin-bottom: 18px; }
 .users-table { min-width: 700px; }
@@ -932,15 +812,10 @@ onMounted(() => {
 .drawer-info dd { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .user-drawer__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
-@media (max-width: 900px) {
-  .overview-grid { grid-template-columns: 1fr; }
-}
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }
   .sidebar__group-title, .sidebar__label, .sidebar__footer { display: none; }
   .sidebar__item { justify-content: center; }
   .console__actions .u-link { display: none; }
-  .recent-head, .recent li { grid-template-columns: minmax(0, 1fr); }
-  .recent-date { display: none; }
 }
 </style>

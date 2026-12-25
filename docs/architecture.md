@@ -71,12 +71,12 @@ front/src/
 ├── stores/auth.ts    登录态、角色、权限、canManage、bootstrap
 ├── views/            页面级组件（首页、帖子、登录、账户、控制台等）
 ├── components/       前端组件
-│   ├── ui/           通用 UI（Card、UAlert、UBadge、UButton、UEmptyState、UField、ULink、ULoading、USegmented、PageHeader）
+│   ├── ui/           通用 UI（Card、UAlert、UBadge、UButton、UChart、UEmptyState、UField、ULink、ULoading、USegmented、PageHeader）
 │   ├── layout/       顶部导航与搜索（Bar、MenuItem、SearchBox）
 │   ├── posts/        帖子卡片、Markdown 内容展示
-│   └── console/      控制台内的独立面板（邮件设置、帖子管理、帖子板块、审计日志）
+│   └── console/      控制台概览 Dashboard（统计卡片、折线/环形图、目标进度、近期用户与动态）与独立面板（用户列表、邮件设置、帖子管理、帖子板块、审计日志）
 ├── assets/patterns.css 跨页面复用的布局模式（列表、表格、工具栏、搜索框、加载更多等）
-└── utils/            账户状态文案、帖子状态文案、WebAuthn 辅助、BEM 工具、UI 色调类型
+└── utils/            账户状态文案、审计事件文案、帖子状态文案、ECharts 按需注册、WebAuthn 辅助、BEM 工具、UI 色调类型
 ```
 
 前端权限判断只用于隐藏入口（UX），真正的授权判定始终在服务端。
