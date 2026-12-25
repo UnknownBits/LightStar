@@ -1,6 +1,6 @@
 # 架构说明
 
-本文描述当前代码的分层与模块边界，便于后续扩展。认证细节见 [`auth-bff.md`](./auth-bff.md)，帖子系统见 [`posts.md`](./posts.md)。
+本文描述当前代码的分层与模块边界，便于后续扩展。认证细节见 [`auth-bff.md`](./auth-bff.md)，WebAuthn 算法与安全审计见 [`webauthn.md`](./webauthn.md)，帖子系统见 [`posts.md`](./posts.md)。
 
 ## 技术栈
 
@@ -42,7 +42,7 @@ server/src/
 ├── auth.rs          会话提取（AuthUser / OptionalAuthUser）、密码哈希、Cookie
 ├── content.rs       文本规范化、摘要、Markdown 安全渲染
 ├── content_limit.rs 内容写入限流（内存 / Redis，fail-open）
-├── passkey.rs       WebAuthn 注册 / 断言校验
+├── passkey.rs       WebAuthn 注册 / 断言校验（ES256/RS256/EdDSA，attestation=none）
 ├── mailer/          SMTP 与邮件服务商 API，密钥加解密
 ├── session/         会话存储（内存 / Redis）
 ├── flow.rs          WebAuthn 挑战存储（内存 / Redis）

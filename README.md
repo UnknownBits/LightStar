@@ -4,6 +4,7 @@
 
 - [架构说明](docs/architecture.md)：目录分层、请求生命周期、数据表
 - [认证与授权](docs/auth-bff.md)：会话、邮箱验证、通行密钥、RBAC
+- [WebAuthn 实现与安全审计](docs/webauthn.md)：算法兼容矩阵、attestation 策略、`webauthn-rs` 迁移评估
 - [帖子系统](docs/posts.md)：板块、帖子、评论、版主管理、内容安全与限流
 - [下一步路线](docs/roadmap.md)：上线阻塞、安全加固、功能计划
 
@@ -63,12 +64,15 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 - 本地 `localhost` 属于安全上下文，可直接调起指纹 / 面容 / PIN；生产环境必须使用 HTTPS。
 - `RP_ID`、`RP_ORIGIN`、`EXTRA_ORIGINS` 在 `server/.env` 中配置，需与实际访问域名一致。
 - 注册后用邮箱登录，进入「账户」页添加通行密钥，之后可在登录页选择「使用通行密钥登录」。
+- 支持 ES256、RS256 与 EdDSA（Ed25519）；注册选项会同时公布三种算法，Ed25519 使用 `verify_strict` 验签。
+- 仅接受 `attestation = none`（`fmt = none` 且 `attStmt` 为空），不校验证书链或 FIDO MDS，`aaguid` 只作信息记录。
 - 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
 - 服务端强制校验认证器数据中的 UV 标志：认证器必须支持 PIN、指纹或面容等用户验证。
+- 算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs 0.6.3` 迁移评估见 [`docs/webauthn.md`](docs/webauthn.md)。
 
 ### 通行密钥存储与审计
 
-- `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
+- `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列（`-7` = ES256、`-257` = RS256、`-8` = EdDSA/Ed25519）。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
 - `aaguid`、`backup_eligible`、`backup_state` 记录认证器型号与备份状态；`backup_state` 在每次登录时刷新，反映凭证是否已被同步到云端。
 - 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered`、`passkey_deleted`、`passkey_counter_regression`、RBAC 授权变更、`email_verified`、`email_changed`，以及由数据库触发器记录的 `account_status_changed`（含直接 SQL 修改，此时 `actor_id` 为空、`detail.source` 为 `database`）。
 - 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作；状态变更触发器内部也会吞掉审计异常并发出 `WARNING`。

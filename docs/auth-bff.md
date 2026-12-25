@@ -160,6 +160,7 @@ lightstar-server reset-password
 | `server/migrations/` | 数据库表结构迁移（含 `0005` 状态变更审计触发器） |
 | `server/src/session/` | `SessionStore`：`mod.rs` 对外入口，`memory.rs` / `redis.rs` 双后端，含单元与 Redis 集成测试 |
 | `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
+| `server/src/passkey.rs` | WebAuthn 注册 / 断言校验：ES256 / RS256 / EdDSA（Ed25519），仅接受 attestation = none |
 | `server/src/login_limit.rs` | `LoginLimiter`：登录失败限流，内存 / Redis 双后端 |
 | `server/src/redis_conn.rs` | 共享 Redis 连接，启动时 `PING` 验活 |
 | `server/src/auth.rs` | 密码哈希、Cookie 读写、`AuthUser` 提取器 |
@@ -219,3 +220,7 @@ Redis key 设计（统一前缀 `lightstar`）：
 
 内存后端只适合本地开发。生产多实例请配置 Redis：会话与 WebAuthn 挑战都会共享，
 重启不掉线，也不需要粘性会话。
+
+## WebAuthn 实现边界
+
+通行密钥协议校验位于 `server/src/passkey.rs`，支持 ES256、RS256 与 EdDSA（Ed25519），仅接受 `attestation = none`，不做证书链信任校验；算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs` 迁移评估见 [`webauthn.md`](./webauthn.md)。
