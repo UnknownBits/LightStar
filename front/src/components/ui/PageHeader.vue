@@ -52,5 +52,9 @@ defineProps<{
     flex-direction: column;
     align-items: flex-start;
   }
+
+  .page-header__actions {
+    flex-wrap: wrap;
+  }
 }
 </style>

@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import StatCard from '@/components/console/StatCard.vue'
+import UAvatar from '@/components/ui/UAvatar.vue'
 import UChart from '@/components/ui/UChart.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import UProgress from '@/components/ui/UProgress.vue'
 import USegmented from '@/components/ui/USegmented.vue'
 import {
   ApiError,
@@ -417,9 +419,7 @@ const recentUserRows = computed(() =>
     .slice(0, 6),
 )
 
-function avatarInitial(name: string): string {
-  return (name || '?').slice(0, 1).toUpperCase()
-}
+const avatarTones = ['green', 'blue', 'amber', 'purple', 'pink', 'teal'] as const
 
 function userSubtitle(user: OverviewUser): string {
   if (user.email) return user.email
@@ -634,19 +634,12 @@ onBeforeUnmount(() => {
                 <strong>{{ goal.label }}</strong>
                 <span>{{ goal.percent }}%</span>
               </div>
-              <div
-                class="goal-track"
-                role="progressbar"
+              <UProgress
+                :percent="goal.percent"
+                :color="goal.color"
+                height="6px"
                 :aria-label="goal.label"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-valuenow="goal.percent"
-              >
-                <div
-                  class="goal-fill"
-                  :style="{ width: `${Math.min(100, Math.max(0, goal.percent))}%`, background: goal.color }"
-                />
-              </div>
+              />
               <div class="goal-foot">
                 <span>{{ goal.current }}</span>
                 <span>{{ goal.target }}</span>
@@ -664,7 +657,7 @@ onBeforeUnmount(() => {
             <h3>近期用户</h3>
             <p>最新注册的社区账户</p>
           </div>
-          <div class="panel-actions">
+          <div class="panel-head__actions">
             <button
               type="button"
               class="panel-link"
@@ -694,13 +687,13 @@ onBeforeUnmount(() => {
               <tr v-for="(user, index) in recentUserRows" :key="user.id">
                 <td>
                   <div class="user-cell">
-                    <span
-                      class="user-avatar"
-                      :class="`user-avatar--${index % 6}`"
+                    <UAvatar
+                      size="medium"
+                      :name="user.display_name"
+                      :tone="avatarTones[index % avatarTones.length]"
+                      solid
                       aria-hidden="true"
-                    >
-                      {{ avatarInitial(user.display_name) }}
-                    </span>
+                    />
                     <div class="user-cell__text">
                       <ULink :to="`/user/${user.id}`" class="user-name">
                         {{ user.display_name }}
@@ -736,7 +729,7 @@ onBeforeUnmount(() => {
             <h3>{{ canAudit ? '近期动态' : '快捷操作' }}</h3>
             <p>{{ canAudit ? '最新安全审计事件' : '常用管理入口' }}</p>
           </div>
-          <div v-if="canAudit" class="panel-actions">
+          <div v-if="canAudit" class="panel-head__actions">
             <button
               type="button"
               class="panel-link"
@@ -878,7 +871,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.panel-actions {
+.panel-head__actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1044,19 +1037,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.goal-track {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--muted-10);
-}
-
-.goal-fill {
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.4s ease;
-}
-
 .goal-foot {
   color: var(--text-muted);
   font-size: 11px;
@@ -1109,26 +1089,6 @@ onBeforeUnmount(() => {
   gap: 10px;
   min-width: 180px;
 }
-
-.user-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.user-avatar--0 { background: #22c55e; }
-.user-avatar--1 { background: #309ef2; }
-.user-avatar--2 { background: #f59e0b; }
-.user-avatar--3 { background: #a855f7; }
-.user-avatar--4 { background: #ec4899; }
-.user-avatar--5 { background: #14b8a6; }
 
 .user-cell__text {
   min-width: 0;

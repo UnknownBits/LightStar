@@ -3,10 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import UAlert from '@/components/ui/UAlert.vue'
+import UAvatar from '@/components/ui/UAvatar.vue'
 import Card from '@/components/ui/Card.vue'
 import UButton from '@/components/ui/UButton.vue'
+import UDescriptions from '@/components/ui/UDescriptions.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import UStatistic from '@/components/ui/UStatistic.vue'
 import { ApiError, api, type UserProfile } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -28,9 +31,15 @@ function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
 }
 
-function avatarOf(name?: string | null) {
-  return (name || 'U').slice(0, 1).toUpperCase()
-}
+const profileMeta = computed(() => {
+  const current = profile.value
+  if (!current) return []
+  return [
+    { key: 'created', label: '加入时间', value: formatDate(current.created_at) },
+    { key: 'last-login', label: '最近登录', value: formatDate(current.last_login_at) },
+    { key: 'id', label: '用户 ID', value: current.id },
+  ]
+})
 
 async function load() {
   if (!uid.value) {
@@ -73,42 +82,24 @@ watch(uid, () => void load(), { immediate: true })
     <div v-if="profile" class="profile-grid">
       <Card class="profile-card">
         <template #head>
-          <span class="profile-card__avatar" aria-hidden="true">{{ avatarOf(profile.display_name) }}</span>
+          <UAvatar :name="profile.display_name" size="large" shape="square" />
           <div>
             <h2>{{ profile.display_name }}</h2>
             <small>社区成员</small>
           </div>
         </template>
-        <dl class="profile-meta">
-          <div>
-            <dt>加入时间</dt>
-            <dd>{{ formatDate(profile.created_at) }}</dd>
-          </div>
-          <div>
-            <dt>最近登录</dt>
-            <dd>{{ formatDate(profile.last_login_at) }}</dd>
-          </div>
-          <div>
-            <dt>用户 ID</dt>
-            <dd class="profile-meta__id" :title="profile.id">{{ profile.id }}</dd>
-          </div>
-        </dl>
+        <UDescriptions :items="profileMeta">
+          <template #value-id="{ item }">
+            <span class="profile-meta__id" :title="String(item.value ?? '')">{{ item.value }}</span>
+          </template>
+        </UDescriptions>
       </Card>
 
       <Card v-if="isSelf" title="我的数据" icon="📊">
         <div class="stats">
-          <div class="stat">
-            <span>笔记</span>
-            <strong>{{ auth.stats.notes }}</strong>
-          </div>
-          <div class="stat">
-            <span>置顶笔记</span>
-            <strong>{{ auth.stats.pinned }}</strong>
-          </div>
-          <div class="stat">
-            <span>通行密钥</span>
-            <strong>{{ auth.stats.passkeys }}</strong>
-          </div>
+          <UStatistic title="笔记" :value="auth.stats.notes" />
+          <UStatistic title="置顶笔记" :value="auth.stats.pinned" />
+          <UStatistic title="通行密钥" :value="auth.stats.passkeys" />
         </div>
         <template #footer>
           <ULink to="/account">前往账户设置管理通行密钥 →</ULink>
@@ -134,31 +125,19 @@ watch(uid, () => void load(), { immediate: true })
 }
 
 .profile-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); gap: 16px; }
-.profile-card__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 22px;
-  font-weight: 700;
-}
 .profile-card h2 { font-size: 20px; }
 .profile-card small { color: var(--text-muted); font-size: 12px; }
 
-.profile-meta { display: flex; flex-direction: column; gap: 12px; }
-.profile-meta > div { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; }
-.profile-meta dt { color: var(--text-muted); }
-.profile-meta dd { color: var(--text); font-weight: 600; text-align: right; }
-.profile-meta__id { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.profile-meta__id {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.stat { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
-.stat span { color: var(--text-muted); font-size: 12px; }
-.stat strong { color: var(--text); font-size: 22px; }
 
 @media (max-width: 760px) {
   .profile-grid { grid-template-columns: 1fr; }

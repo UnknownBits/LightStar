@@ -5,7 +5,9 @@ import Card from '@/components/ui/Card.vue'
 import UAlert from '@/components/ui/UAlert.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
+import UProgress from '@/components/ui/UProgress.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -77,7 +79,7 @@ async function onSubmit() {
         <UAlert v-if="error" variant="error">{{ error }}</UAlert>
 
         <UField label="邮箱" for-id="reg-email">
-          <input
+          <UInput
             id="reg-email"
             v-model="email"
             type="email"
@@ -85,11 +87,11 @@ async function onSubmit() {
             placeholder="you@example.com"
             :disabled="submitting"
             required
-          >
+          />
         </UField>
 
         <UField label="昵称" for-id="reg-name" optional>
-          <input
+          <UInput
             id="reg-name"
             v-model="displayName"
             type="text"
@@ -97,11 +99,11 @@ async function onSubmit() {
             autocomplete="nickname"
             placeholder="怎么称呼你"
             :disabled="submitting"
-          >
+          />
         </UField>
 
         <UField label="密码" for-id="reg-password">
-          <input
+          <UInput
             id="reg-password"
             v-model="password"
             type="password"
@@ -109,20 +111,21 @@ async function onSubmit() {
             placeholder="至少 8 位字符"
             :disabled="submitting"
             required
-          >
+          />
           <div class="meter">
-            <span
-              v-for="i in 4"
-              :key="i"
-              class="meter-bar"
-              :class="{ on: strength.level >= i }"
+            <UProgress
+              class="meter__bar"
+              :percent="strength.level * 25"
+              :steps="4"
+              height="4px"
+              aria-label="密码强度"
             />
             <span class="meter-label">{{ strength.label }}</span>
           </div>
         </UField>
 
         <UField label="确认密码" for-id="reg-confirm">
-          <input
+          <UInput
             id="reg-confirm"
             v-model="confirm"
             type="password"
@@ -130,7 +133,7 @@ async function onSubmit() {
             placeholder="请再次输入密码"
             :disabled="submitting"
             required
-          >
+          />
         </UField>
 
         <UButton size="large" native-type="submit" block :disabled="submitting">
@@ -165,18 +168,11 @@ async function onSubmit() {
 .meter {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
-.meter-bar {
+.meter__bar {
   flex: 1;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--border);
-}
-
-.meter-bar.on {
-  background: var(--accent);
 }
 
 .meter-label {

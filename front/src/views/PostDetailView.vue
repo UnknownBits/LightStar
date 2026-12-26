@@ -5,8 +5,10 @@ import UAlert from '@/components/ui/UAlert.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import UTextarea from '@/components/ui/UTextarea.vue'
 import MarkdownContent from '@/components/posts/MarkdownContent.vue'
 import {
   ApiError,
@@ -315,13 +317,14 @@ watch(
               {{ post.comments_locked ? '解锁评论' : '锁定评论' }}
             </UButton>
             <template v-if="post.status === 'published'">
-              <input
+              <UInput
                 v-model="moderationNote"
                 class="note-input"
                 type="text"
                 maxlength="200"
                 placeholder="隐藏说明（可选，200 字以内）"
-              >
+                aria-label="隐藏说明"
+              />
               <UButton
                 size="small"
                 type="warning"
@@ -413,7 +416,7 @@ watch(
 
         <div class="comment-form">
           <template v-if="capabilities.can_comment">
-            <textarea
+            <UTextarea
               v-model="commentText"
               rows="3"
               maxlength="2000"
@@ -533,20 +536,8 @@ watch(
 }
 
 .note-input {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 180px;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: 0;
-}
-
-.note-input:focus {
-  border-color: var(--accent);
 }
 
 .post-content {
@@ -639,24 +630,6 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.comment-form textarea {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.6;
-  outline: 0;
-  resize: vertical;
-}
-
-.comment-form textarea:focus {
-  border-color: var(--accent);
 }
 
 .comment-form__footer {

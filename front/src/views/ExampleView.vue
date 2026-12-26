@@ -4,14 +4,26 @@ import type { EChartsCoreOption } from 'echarts/core'
 import Card from '@/components/ui/Card.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import UAlert from '@/components/ui/UAlert.vue'
+import UAvatar from '@/components/ui/UAvatar.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UChart from '@/components/ui/UChart.vue'
+import UDescriptions from '@/components/ui/UDescriptions.vue'
+import UDivider from '@/components/ui/UDivider.vue'
+import UDrawer from '@/components/ui/UDrawer.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import UModal from '@/components/ui/UModal.vue'
+import UProgress from '@/components/ui/UProgress.vue'
 import USegmented from '@/components/ui/USegmented.vue'
+import USelect from '@/components/ui/USelect.vue'
+import UStatistic from '@/components/ui/UStatistic.vue'
+import USwitch from '@/components/ui/USwitch.vue'
+import UTable from '@/components/ui/UTable.vue'
+import UTextarea from '@/components/ui/UTextarea.vue'
 import Bar from '@/components/layout/Bar.vue'
 import MenuItem from '@/components/layout/MenuItem.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
@@ -26,6 +38,7 @@ import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
 import ExampleBlock from '@/dev/ExampleBlock.vue'
 import {
   DEMO_MARKDOWN_HTML,
+  DEMO_POSTS,
   DEMO_POST_DELETED,
   DEMO_POST_FEATURED_PINNED,
   DEMO_POST_HIDDEN,
@@ -45,14 +58,26 @@ const tocGroups = [
       { id: 'example-card', label: 'Card' },
       { id: 'example-page-header', label: 'PageHeader' },
       { id: 'example-u-alert', label: 'UAlert' },
+      { id: 'example-u-avatar', label: 'UAvatar' },
       { id: 'example-u-badge', label: 'UBadge' },
       { id: 'example-u-button', label: 'UButton' },
-      { id: 'example-u-chart', label: 'UChart' },
+      { id: 'example-u-descriptions', label: 'UDescriptions' },
+      { id: 'example-u-divider', label: 'UDivider' },
+      { id: 'example-u-drawer', label: 'UDrawer' },
       { id: 'example-u-empty-state', label: 'UEmptyState' },
       { id: 'example-u-field', label: 'UField' },
+      { id: 'example-u-input', label: 'UInput' },
       { id: 'example-u-link', label: 'ULink' },
       { id: 'example-u-loading', label: 'ULoading' },
+      { id: 'example-u-modal', label: 'UModal' },
+      { id: 'example-u-progress', label: 'UProgress' },
       { id: 'example-u-segmented', label: 'USegmented' },
+      { id: 'example-u-select', label: 'USelect' },
+      { id: 'example-u-statistic', label: 'UStatistic' },
+      { id: 'example-u-switch', label: 'USwitch' },
+      { id: 'example-u-table', label: 'UTable' },
+      { id: 'example-u-textarea', label: 'UTextarea' },
+      { id: 'example-u-chart', label: 'UChart' },
     ],
   },
   {
@@ -232,6 +257,169 @@ const demoPieOption: EChartsCoreOption = {
   ],
 }
 
+/* --------------------------- 新增通用组件示例 --------------------------- */
+
+const avatarTones = [
+  'accent',
+  'green',
+  'teal',
+  'blue',
+  'amber',
+  'purple',
+  'pink',
+  'neutral',
+] as const
+
+const descriptionItems = [
+  { key: 'name', label: '显示名称', value: '星野' },
+  { key: 'email', label: '邮箱', value: 'xingye@example.com' },
+  { key: 'role', label: '角色', value: 'admin' },
+  { key: 'login', label: '最近登录', value: null },
+]
+
+const verticalDescriptionItems = [
+  { key: 'id', label: '用户 ID', value: '10000000-0000-4000-8000-000000000001' },
+  { key: 'status', label: '账户状态', value: '正常' },
+  { key: 'note', label: '备注', value: '' },
+]
+
+const inputDemo = ref('LightStar 社区')
+const inputSearch = ref('')
+
+const selectOptions = [
+  { value: 'announcement', label: '公告' },
+  { value: 'chat', label: '闲聊' },
+  { value: 'guide', label: '攻略' },
+]
+const selectDemo = ref('')
+const selectSmall = ref('guide')
+const selectLabel = computed(
+  () => selectOptions.find((option) => option.value === selectDemo.value)?.label ?? '（未选择）',
+)
+
+const fieldName = ref('')
+const fieldEmail = ref('')
+const fieldChannel = ref('announcement')
+const fieldLabel = ref('')
+const fieldBio = ref('')
+
+const textareaDemo = ref('支持多行输入，\n并透传 rows / maxlength / placeholder 等原生属性。')
+const textareaDisabled = ref('禁用状态的多行文本域')
+
+const switchDemo = ref(true)
+const switchScoped = ref(false)
+
+const progressSteps = [25, 50, 75, 100]
+
+const drawerOpen = ref(false)
+const drawerNote = ref('')
+const drawerCloseCount = ref(0)
+
+function openDrawer() {
+  drawerOpen.value = true
+}
+
+function closeDrawer() {
+  if (!drawerOpen.value) return
+  drawerOpen.value = false
+  drawerCloseCount.value += 1
+}
+
+const confirmModalOpen = ref(false)
+const contentModalOpen = ref(false)
+const modalNote = ref('')
+const modalResult = ref('尚未操作')
+
+function openConfirmModal() {
+  confirmModalOpen.value = true
+}
+
+function cancelConfirmModal() {
+  if (!confirmModalOpen.value) return
+  confirmModalOpen.value = false
+  modalResult.value = '已取消确认弹窗'
+}
+
+function acceptConfirmModal() {
+  confirmModalOpen.value = false
+  modalResult.value = '已确认（演示操作）'
+}
+
+function openContentModal() {
+  contentModalOpen.value = true
+}
+
+function closeContentModal() {
+  if (!contentModalOpen.value) return
+  contentModalOpen.value = false
+  modalResult.value = '已关闭内容弹窗'
+}
+
+function saveContentModal() {
+  contentModalOpen.value = false
+  const note = modalNote.value.trim()
+  modalResult.value = note ? `已保存备注：${note}` : '已保存（空备注）'
+}
+
+interface ExampleTableRow {
+  id: string
+  name: string
+  role: string
+  status: string
+  statusTone: BadgeTone
+  notes?: string | null
+  posts: number
+}
+
+const tableColumns = [
+  { key: 'name', label: '成员', className: 'cell-strong' },
+  { key: 'role', label: '角色', className: 'cell-muted' },
+  { key: 'status', label: '状态' },
+  { key: 'notes', label: '备注', className: 'cell-muted' },
+  { key: 'posts', label: '帖子', align: 'right' as const, className: 'cell-number' },
+  { key: 'actions', label: '操作', align: 'right' as const, className: 'cell-actions' },
+]
+
+const tableRows: ExampleTableRow[] = [
+  {
+    id: 'example-user-1',
+    name: '星野',
+    role: 'admin',
+    status: '正常',
+    statusTone: 'success',
+    notes: '社区管理员',
+    posts: 128,
+  },
+  {
+    id: 'example-user-2',
+    name: '林间',
+    role: 'user',
+    status: '未验证',
+    statusTone: 'warning',
+    notes: null,
+    posts: 6,
+  },
+  {
+    id: 'example-user-3',
+    name: '晨光',
+    role: 'moderator',
+    status: '正常',
+    statusTone: 'success',
+    notes: '',
+    posts: 54,
+  },
+  {
+    id: 'example-user-4',
+    name: '白夜',
+    role: 'user',
+    status: '已禁用',
+    statusTone: 'danger',
+    notes: '违规操作，暂停使用',
+    posts: 0,
+  },
+]
+const tablePicked = ref('尚未点击')
+
 /* ------------------------------ 布局示例 ------------------------------ */
 
 const lastSearch = ref('')
@@ -334,7 +522,7 @@ function handleRefresh(key: OverviewEventKey) {
     <section class="example-group" aria-label="通用 UI 组件示例">
       <header class="example-group__head">
         <h2>通用 UI</h2>
-        <span>front/src/components/ui · 11 个组件</span>
+        <span>front/src/components/ui · 23 个组件</span>
       </header>
 
       <div class="example-grid">
@@ -435,6 +623,51 @@ function handleRefresh(key: OverviewEventKey) {
         </ExampleBlock>
 
         <ExampleBlock
+          id="example-u-avatar"
+          title="UAvatar"
+          path="components/ui/UAvatar.vue"
+          description="首字母头像：small / medium / large 或数值尺寸，circle / square，8 种 tone 与 solid 实色；name 为空时回退为 ?，默认插槽可覆盖内容。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">size（small / medium / large / 数值 56）</span>
+              <div class="variant-demo">
+                <UAvatar name="星野" size="small" />
+                <UAvatar name="晨光" />
+                <UAvatar name="青柠" size="large" />
+                <UAvatar name="木木" :size="56" />
+              </div>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">shape（circle / square）与 8 种 tone</span>
+              <div class="variant-demo">
+                <UAvatar
+                  v-for="tone in avatarTones"
+                  :key="tone"
+                  :name="tone"
+                  :tone="tone"
+                />
+                <UAvatar name="方" tone="purple" shape="square" size="large" />
+              </div>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">solid、空 name 回退与自定义插槽</span>
+              <div class="variant-demo">
+                <UAvatar
+                  v-for="tone in avatarTones"
+                  :key="`solid-${tone}`"
+                  :name="tone"
+                  :tone="tone"
+                  solid
+                />
+                <UAvatar />
+                <UAvatar name="星" tone="amber" solid>★</UAvatar>
+              </div>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
           id="example-u-badge"
           title="UBadge"
           path="components/ui/UBadge.vue"
@@ -524,6 +757,94 @@ function handleRefresh(key: OverviewEventKey) {
         </ExampleBlock>
 
         <ExampleBlock
+          id="example-u-descriptions"
+          title="UDescriptions"
+          path="components/ui/UDescriptions.vue"
+          wide
+          description="描述列表：horizontal / vertical 布局、bordered 边框分隔、空值回退为 —，支持 #value-<key> 插槽自定义值。"
+        >
+          <div class="demo-desc-grid">
+            <div class="demo-desc-card">
+              <span class="variant-label">horizontal（默认）</span>
+              <UDescriptions :items="descriptionItems" />
+            </div>
+            <div class="demo-desc-card">
+              <span class="variant-label">vertical</span>
+              <UDescriptions :items="verticalDescriptionItems" layout="vertical" />
+            </div>
+            <div class="demo-desc-card demo-desc-card--wide">
+              <span class="variant-label">bordered + #value-role 插槽</span>
+              <UDescriptions :items="descriptionItems" bordered>
+                <template #value-role>
+                  <UBadge tone="accent">管理员</UBadge>
+                </template>
+              </UDescriptions>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-divider"
+          title="UDivider"
+          path="components/ui/UDivider.vue"
+          description="分隔线：纯分割线、text 属性、默认插槽文字与 dashed 虚线样式。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">默认（纯分割线）</span>
+              <UDivider />
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">text / 默认插槽 / dashed</span>
+              <div class="demo-divider-stack">
+                <UDivider text="使用 text 属性" />
+                <UDivider>使用默认插槽</UDivider>
+                <UDivider dashed />
+                <UDivider dashed>虚线分隔</UDivider>
+              </div>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-drawer"
+          title="UDrawer"
+          path="components/ui/UDrawer.vue"
+          description="右侧抽屉：Teleport 到 body，支持 title / subtitle / 默认插槽 / footer 插槽，内置关闭按钮、遮罩与 Esc 关闭。"
+        >
+          <div class="variant-stack">
+            <div class="variant-demo">
+              <UButton size="small" @click="openDrawer">打开编辑抽屉</UButton>
+              <span class="demo-note">
+                状态：{{ drawerOpen ? '已打开' : '已关闭' }} · 累计关闭 {{ drawerCloseCount }} 次
+              </span>
+            </div>
+            <p class="demo-note">
+              抽屉挂载在 body 上，点击遮罩、右上角关闭按钮或按 Esc 都会触发 close 事件。
+            </p>
+            <UDrawer
+              :open="drawerOpen"
+              title="编辑成员"
+              subtitle="演示抽屉：副标题、正文与 footer 插槽"
+              @close="closeDrawer"
+            >
+              <UDescriptions :items="descriptionItems" bordered />
+              <UField label="备注" for-id="example-drawer-note">
+                <UInput
+                  id="example-drawer-note"
+                  v-model="drawerNote"
+                  placeholder="输入一些备注…"
+                />
+              </UField>
+              <template #footer>
+                <UButton size="small" @click="closeDrawer">保存并关闭</UButton>
+                <UButton size="small" outline @click="closeDrawer">取消</UButton>
+              </template>
+            </UDrawer>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
           id="example-u-empty-state"
           title="UEmptyState"
           path="components/ui/UEmptyState.vue"
@@ -554,11 +875,16 @@ function handleRefresh(key: OverviewEventKey) {
           id="example-u-field"
           title="UField"
           path="components/ui/UField.vue"
-          description="表单字段布局：label / optional / hint / hintAlign / 自定义 label 插槽，并统一样式化输入、select 与 textarea。"
+          description="表单字段布局：label / optional / hint / hintAlign / 自定义 label 插槽；通过默认插槽组合 UInput / USelect / UTextarea 等控件。"
         >
           <div class="demo-field-grid">
             <UField label="显示名称" for-id="example-field-name">
-              <input id="example-field-name" type="text" placeholder="例如 LightStar">
+              <UInput
+                id="example-field-name"
+                v-model="fieldName"
+                type="text"
+                placeholder="例如 LightStar"
+              />
             </UField>
             <UField
               label="邮箱"
@@ -566,28 +892,95 @@ function handleRefresh(key: OverviewEventKey) {
               optional
               hint="用于接收通知，不会公开展示"
             >
-              <input id="example-field-email" type="email" placeholder="name@example.com">
+              <UInput
+                id="example-field-email"
+                v-model="fieldEmail"
+                type="email"
+                placeholder="name@example.com"
+              />
             </UField>
-            <UField label="所属板块" for-id="example-field-channel" hint="hintAlign=end" hint-align="end">
-              <select id="example-field-channel">
-                <option>综合</option>
-                <option>公告</option>
-                <option>攻略</option>
-              </select>
+            <UField
+              label="所属板块"
+              for-id="example-field-channel"
+              hint="hintAlign=end"
+              hint-align="end"
+            >
+              <USelect id="example-field-channel" v-model="fieldChannel">
+                <option value="announcement">公告</option>
+                <option value="chat">综合</option>
+                <option value="guide">攻略</option>
+              </USelect>
             </UField>
             <UField>
               <template #label>
                 自定义 label 插槽
                 <UBadge tone="warning">新</UBadge>
               </template>
-              <input type="text" placeholder="label 插槽可放任意内容">
+              <UInput v-model="fieldLabel" type="text" placeholder="label 插槽可放任意内容" />
             </UField>
             <UField label="禁用输入" hint="disabled 状态">
-              <input type="text" value="不可编辑" disabled>
+              <UInput model-value="不可编辑" disabled aria-label="禁用输入示例" />
             </UField>
             <UField label="多行内容" class="demo-field-wide">
-              <textarea rows="3" placeholder="支持多行输入与纵向调整大小"></textarea>
+              <UTextarea
+                v-model="fieldBio"
+                rows="3"
+                placeholder="支持多行输入与纵向调整大小"
+              />
             </UField>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-input"
+          title="UInput"
+          path="components/ui/UInput.vue"
+          description="输入框封装：基于 defineModel 绑定原生 input（不打断中文 IME 组合输入），支持 size、disabled、type、prefix / suffix 插槽与属性透传。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">v-model + prefix / suffix 插槽</span>
+              <div class="variant-demo">
+                <UInput v-model="inputDemo" class="demo-input-grow" aria-label="社区名称示例">
+                  <template #prefix>
+                    <span aria-hidden="true">🏷️</span>
+                  </template>
+                  <template #suffix>
+                    <button
+                      type="button"
+                      class="demo-input-suffix"
+                      @click="inputDemo = ''"
+                    >
+                      清空
+                    </button>
+                  </template>
+                </UInput>
+                <span class="demo-note">绑定值：{{ inputDemo || '（空）' }}</span>
+              </div>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">size=&quot;small&quot; / 禁用 / password 类型</span>
+              <div class="variant-demo">
+                <UInput
+                  v-model="inputSearch"
+                  size="small"
+                  type="search"
+                  placeholder="搜索示例…"
+                  aria-label="small 搜索输入示例"
+                >
+                  <template #prefix>
+                    <span aria-hidden="true">🔍</span>
+                  </template>
+                </UInput>
+                <UInput model-value="不可编辑" disabled aria-label="禁用输入示例" />
+                <UInput
+                  model-value="passkey-secret"
+                  type="password"
+                  aria-label="密码输入示例"
+                />
+              </div>
+            </div>
+            <p class="demo-note">small 搜索框绑定值：{{ inputSearch || '（空）' }}</p>
           </div>
         </ExampleBlock>
 
@@ -624,6 +1017,97 @@ function handleRefresh(key: OverviewEventKey) {
         </ExampleBlock>
 
         <ExampleBlock
+          id="example-u-modal"
+          title="UModal"
+          path="components/ui/UModal.vue"
+          description="确认 / 内容弹窗：Teleport 到 body，支持 role=alertdialog、size=small/medium、description 与 footer 插槽；Esc、遮罩、关闭按钮均触发 close。"
+        >
+          <div class="variant-stack">
+            <div class="variant-demo">
+              <UButton size="small" type="danger" outline @click="openConfirmModal">
+                确认弹窗（small / alertdialog）
+              </UButton>
+              <UButton size="small" outline @click="openContentModal">
+                内容弹窗（medium / dialog）
+              </UButton>
+            </div>
+            <p class="demo-note">
+              最近事件：{{ modalResult }}；弹窗挂载在 body 上，按 Esc、点击遮罩或关闭按钮都会触发 close。
+            </p>
+          </div>
+          <UModal
+            :open="confirmModalOpen"
+            title="确认删除示例"
+            description="此操作不可撤销，请确认是否继续。"
+            role="alertdialog"
+            @close="cancelConfirmModal"
+          >
+            <p>这里可以放置确认弹窗的正文说明。</p>
+            <template #footer>
+              <UButton size="small" outline @click="cancelConfirmModal">取消</UButton>
+              <UButton size="small" type="danger" @click="acceptConfirmModal">确认</UButton>
+            </template>
+          </UModal>
+          <UModal
+            :open="contentModalOpen"
+            title="编辑备注"
+            description="medium 宽度适合放置表单类内容。"
+            size="medium"
+            @close="closeContentModal"
+          >
+            <UField label="备注" for-id="example-modal-note">
+              <UInput
+                id="example-modal-note"
+                v-model="modalNote"
+                placeholder="输入备注后保存…"
+              />
+            </UField>
+            <template #footer>
+              <UButton size="small" outline @click="closeContentModal">取消</UButton>
+              <UButton size="small" @click="saveContentModal">保存</UButton>
+            </template>
+          </UModal>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-progress"
+          title="UProgress"
+          path="components/ui/UProgress.vue"
+          description="进度条：连续与分段（steps > 1）两种形态，支持 percent、color、height、ariaLabel；分段模式按每段阈值逐段点亮。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">连续进度条（percent / height / color）</span>
+              <div class="variant-demo variant-demo--stack">
+                <UProgress :percent="32" aria-label="示例进度 32%" />
+                <UProgress
+                  :percent="68"
+                  height="10px"
+                  color="#f59e0b"
+                  aria-label="示例进度 68%"
+                />
+                <UProgress :percent="100" color="#22c55e" aria-label="示例进度 100%" />
+              </div>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">
+                分段进度条（steps=4：percent = 25 / 50 / 75 / 100）
+              </span>
+              <div class="variant-demo variant-demo--stack">
+                <UProgress
+                  v-for="step in progressSteps"
+                  :key="step"
+                  :percent="step"
+                  :steps="4"
+                  height="4px"
+                  aria-label="密码强度示例"
+                />
+              </div>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
           id="example-u-segmented"
           title="USegmented"
           path="components/ui/USegmented.vue"
@@ -654,6 +1138,148 @@ function handleRefresh(key: OverviewEventKey) {
                   aria-label="pill 分段控件示例"
                 />
               </div>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-select"
+          title="USelect"
+          path="components/ui/USelect.vue"
+          description="原生 select 封装：defineModel 双向绑定，支持 size=small / medium、disabled 与原生属性透传。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">v-model 与占位选项</span>
+              <div class="variant-demo">
+                <USelect v-model="selectDemo" aria-label="板块选择示例">
+                  <option value="" disabled>请选择板块</option>
+                  <option v-for="option in selectOptions" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </USelect>
+                <span class="demo-note">
+                  绑定值：{{ selectLabel }}（{{ selectDemo || '空字符串' }}）
+                </span>
+              </div>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">small 与 disabled</span>
+              <div class="variant-demo">
+                <USelect v-model="selectSmall" size="small" aria-label="small 尺寸选择示例">
+                  <option v-for="option in selectOptions" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </USelect>
+                <USelect model-value="chat" disabled aria-label="禁用下拉示例">
+                  <option value="chat">禁用状态</option>
+                </USelect>
+                <span class="demo-note">small 绑定值：{{ selectSmall }}</span>
+              </div>
+            </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-statistic"
+          title="UStatistic"
+          path="components/ui/UStatistic.vue"
+          wide
+          description="统计数值卡片：title + value + 可选 description，支持 description 插槽覆盖说明。"
+        >
+          <div class="demo-stat-grid">
+            <UStatistic title="社区成员" :value="DEMO_USERS.length" description="示例用户数据" />
+            <UStatistic title="示例帖子" :value="DEMO_POSTS.length" description="覆盖各状态与板块" />
+            <UStatistic title="自定义描述" value="99.9%">
+              <template #description>通过 <code>description</code> 插槽渲染</template>
+            </UStatistic>
+            <UStatistic title="无描述" value="—" />
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-switch"
+          title="USwitch"
+          path="components/ui/USwitch.vue"
+          description="开关：role=switch + aria-checked，v-model 绑定 boolean；支持 checkedLabel / uncheckedLabel、作用域默认插槽与 disabled。"
+        >
+          <div class="variant-stack">
+            <div class="variant-demo">
+              <USwitch
+                v-model="switchDemo"
+                checked-label="通知已开启"
+                unchecked-label="通知已关闭"
+              />
+              <USwitch v-model="switchScoped">
+                <template #default="{ checked }">
+                  {{ checked ? '自定义插槽：开' : '自定义插槽：关' }}
+                </template>
+              </USwitch>
+              <USwitch :model-value="true" disabled checked-label="禁用（开启）" />
+              <USwitch :model-value="false" disabled unchecked-label="禁用（关闭）" />
+            </div>
+            <p class="demo-note">绑定值：{{ switchDemo }} / {{ switchScoped }}</p>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-table"
+          title="UTable"
+          path="components/ui/UTable.vue"
+          wide
+          description="数据表格：columns 支持 align / width / className，rowKey 支持字段或函数，#cell-<key> 插槽自定义单元格；空值默认显示 —，配合全局 .table-scroll / .data-table 样式。"
+        >
+          <div class="variant-stack">
+            <UTable :columns="tableColumns" :rows="tableRows" row-key="id" min-width="640px">
+              <template #cell-name="{ row, index }">
+                <div class="cell-identity">
+                  <UAvatar
+                    :name="row.name"
+                    size="small"
+                    :tone="avatarTones[index % avatarTones.length]"
+                  />
+                  <span class="cell-identity__title">{{ row.name }}</span>
+                </div>
+              </template>
+              <template #cell-status="{ row }">
+                <UBadge :tone="row.statusTone">{{ row.status }}</UBadge>
+              </template>
+              <template #cell-actions="{ row }">
+                <div class="row-actions">
+                  <UButton size="small" outline @click="tablePicked = row.name">查看</UButton>
+                </div>
+              </template>
+            </UTable>
+            <p class="demo-note">备注为空时回退为 —；最近点击：{{ tablePicked }}</p>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-textarea"
+          title="UTextarea"
+          path="components/ui/UTextarea.vue"
+          description="多行文本域：defineModel 直绑原生 textarea，支持 disabled 与 rows / maxlength / placeholder 等属性透传。"
+        >
+          <div class="variant-stack">
+            <div class="variant-row">
+              <span class="variant-label">v-model（rows=4 / maxlength=200）</span>
+              <UTextarea
+                v-model="textareaDemo"
+                rows="4"
+                maxlength="200"
+                placeholder="写下你的内容…"
+                aria-label="多行文本示例"
+              />
+              <small class="demo-note">{{ textareaDemo.length }} / 200 字符</small>
+            </div>
+            <div class="variant-row">
+              <span class="variant-label">disabled</span>
+              <UTextarea
+                v-model="textareaDisabled"
+                rows="2"
+                disabled
+                aria-label="禁用文本域示例"
+              />
             </div>
           </div>
         </ExampleBlock>
@@ -1273,6 +1899,58 @@ function handleRefresh(key: OverviewEventKey) {
   grid-column: 1 / -1;
 }
 
+/* ------------------- UDescriptions / UDivider / UInput ------------------- */
+
+.demo-desc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.demo-desc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-strong);
+}
+
+.demo-desc-card--wide {
+  grid-column: 1 / -1;
+}
+
+.demo-divider-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.demo-divider-stack :deep(.u-divider) {
+  margin: 2px 0;
+}
+
+.demo-input-grow {
+  width: min(280px, 100%);
+}
+
+.demo-input-suffix {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.demo-input-suffix:hover {
+  background: var(--accent-10);
+}
+
 /* ------------------------------ UChart ------------------------------ */
 
 .demo-chart-grid {
@@ -1485,8 +2163,13 @@ function handleRefresh(key: OverviewEventKey) {
 
 @media (max-width: 760px) {
   .demo-three-col,
-  .demo-post-grid {
+  .demo-post-grid,
+  .demo-desc-grid {
     grid-template-columns: 1fr;
+  }
+
+  .demo-desc-card--wide {
+    grid-column: auto;
   }
 
   .demo-stat-grid {

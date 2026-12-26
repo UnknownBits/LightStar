@@ -5,9 +5,12 @@ import UAlert from '@/components/ui/UAlert.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import USegmented from '@/components/ui/USegmented.vue'
+import USelect from '@/components/ui/USelect.vue'
+import UTable from '@/components/ui/UTable.vue'
 import {
   ApiError,
   api,
@@ -16,6 +19,16 @@ import {
   type PostSummary,
 } from '@/api'
 import { formatPostTime, postStatusLabel, postStatusTone } from '@/utils/posts'
+
+const moderationColumns = [
+  { key: 'title', label: '帖子' },
+  { key: 'author', label: '作者' },
+  { key: 'category', label: '板块' },
+  { key: 'status', label: '状态 / 标记' },
+  { key: 'comment_count', label: '评论', align: 'right' as const },
+  { key: 'created_at', label: '发布时间' },
+  { key: 'actions', label: '操作', align: 'right' as const },
+]
 
 const posts = ref<PostSummary[]>([])
 const nextCursor = ref<string | null>(null)
@@ -40,9 +53,15 @@ const statusOptions: Array<{ value: '' | PostStatus; label: string }> = [
   { value: 'deleted', label: '已删除' },
 ]
 
-function setStatus(value: '' | PostStatus) {
-  if (filters.status === value) return
-  filters.status = value
+function setStatus(value: '' | PostStatus | undefined) {
+  const next = value ?? ''
+  if (filters.status === next) return
+  filters.status = next
+  void load(true)
+}
+
+function setCategory(value: string | undefined) {
+  filters.category = value ?? ''
   void load(true)
 }
 
@@ -161,18 +180,25 @@ onMounted(() => {
         @update:model-value="setStatus"
       />
       <form class="filters" @submit.prevent="load(true)">
-        <select v-model="filters.category" aria-label="板块筛选" @change="load(true)">
+        <USelect
+          :model-value="filters.category"
+          size="small"
+          aria-label="板块筛选"
+          @update:model-value="setCategory"
+        >
           <option value="">全部板块</option>
           <option v-for="item in categories" :key="item.id" :value="item.slug">
             {{ item.icon }} {{ item.name }}
           </option>
-        </select>
-        <input
+        </USelect>
+        <UInput
           v-model="filters.author"
+          size="small"
+          class="moderation-author"
           type="text"
           placeholder="作者用户 ID（可选）"
           aria-label="作者用户 ID"
-        >
+        />
         <UButton size="small" native-type="submit" :disabled="loading">筛选</UButton>
         <UButton size="small" outline :disabled="loading" @click="resetFilters">
           重置
@@ -185,129 +211,126 @@ onMounted(() => {
 
     <ULoading v-if="loading" text="正在加载帖子…" />
     <template v-else>
-      <div v-if="posts.length" class="table-scroll">
-        <table class="data-table moderation-table">
-          <thead>
-            <tr>
-              <th scope="col">帖子</th>
-              <th scope="col">作者</th>
-              <th scope="col">板块</th>
-              <th scope="col">状态 / 标记</th>
-              <th scope="col" class="cell-number">评论</th>
-              <th scope="col">发布时间</th>
-              <th scope="col" class="cell-actions">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="post in posts" :key="post.id">
-              <td class="cell-title">
-                <ULink :to="`/posts/${post.id}`">{{ post.title }}</ULink>
-                <small v-if="post.moderation_note" class="cell-note">
-                  说明：{{ post.moderation_note }}
-                </small>
-              </td>
-              <td class="cell-author">
-                <ULink v-if="post.author.id" :to="`/user/${post.author.id}`">
-                  {{ post.author.display_name }}
-                </ULink>
-                <span v-else>{{ post.author.display_name }}</span>
-              </td>
-              <td class="cell-category">{{ post.category.name }}</td>
-              <td>
-                <div class="badges">
-                  <UBadge :tone="postStatusTone(post.status)">
-                    {{ postStatusLabel(post.status) }}
-                  </UBadge>
-                  <UBadge v-if="post.pinned" tone="danger">置顶</UBadge>
-                  <UBadge v-if="post.featured" tone="warning">精华</UBadge>
-                  <UBadge v-if="post.comments_locked">锁定</UBadge>
-                </div>
-              </td>
-              <td class="cell-number">{{ post.comment_count }}</td>
-              <td class="cell-date">{{ formatPostTime(post.created_at) }}</td>
-              <td class="cell-actions">
-                <div class="row-actions">
-                  <template v-if="post.status !== 'deleted'">
-                    <UButton
-                      size="small"
-                      outline
-                      :disabled="busy(post)"
-                      @click="
-                        moderate(
-                          post,
-                          post.pinned ? 'unpin' : 'pin',
-                          post.pinned ? '取消置顶' : '置顶',
-                        )
-                      "
-                    >
-                      {{ post.pinned ? '取消置顶' : '置顶' }}
-                    </UButton>
-                    <UButton
-                      size="small"
-                      outline
-                      :disabled="busy(post)"
-                      @click="
-                        moderate(
-                          post,
-                          post.featured ? 'unfeature' : 'feature',
-                          post.featured ? '取消精华' : '设为精华',
-                        )
-                      "
-                    >
-                      {{ post.featured ? '取消精华' : '精华' }}
-                    </UButton>
-                  </template>
-                  <template v-if="post.status === 'published'">
-                    <UButton
-                      size="small"
-                      outline
-                      :disabled="busy(post)"
-                      @click="
-                        moderate(
-                          post,
-                          post.comments_locked ? 'unlock' : 'lock',
-                          post.comments_locked ? '解锁评论' : '锁定评论',
-                        )
-                      "
-                    >
-                      {{ post.comments_locked ? '解锁评论' : '锁定评论' }}
-                    </UButton>
-                    <UButton
-                      size="small"
-                      type="warning"
-                      outline
-                      :disabled="busy(post)"
-                      @click="hidePost(post)"
-                    >
-                      隐藏
-                    </UButton>
-                  </template>
-                  <UButton
-                    v-if="post.status !== 'published'"
-                    size="small"
-                    type="success"
-                    outline
-                    :disabled="busy(post)"
-                    @click="moderate(post, 'restore', '恢复帖子')"
-                  >
-                    恢复
-                  </UButton>
-                  <UButton
-                    v-if="post.status !== 'deleted'"
-                    size="small"
-                    type="danger"
-                    outline
-                    :disabled="busy(post)"
-                    @click="removePost(post)"
-                  >
-                    删除
-                  </UButton>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <UTable
+        v-if="posts.length"
+        class="moderation-table"
+        :columns="moderationColumns"
+        :rows="posts"
+        row-key="id"
+        min-width="900px"
+      >
+        <template #cell-title="{ row }">
+          <div class="cell-title">
+            <ULink :to="`/posts/${row.id}`">{{ row.title }}</ULink>
+            <small v-if="row.moderation_note" class="cell-note">
+              说明：{{ row.moderation_note }}
+            </small>
+          </div>
+        </template>
+        <template #cell-author="{ row }">
+          <span class="cell-author">
+            <ULink v-if="row.author.id" :to="`/user/${row.author.id}`">
+              {{ row.author.display_name }}
+            </ULink>
+            <span v-else>{{ row.author.display_name }}</span>
+          </span>
+        </template>
+        <template #cell-category="{ row }">
+          <span class="cell-category">{{ row.category.name }}</span>
+        </template>
+        <template #cell-status="{ row }">
+          <div class="badges">
+            <UBadge :tone="postStatusTone(row.status)">
+              {{ postStatusLabel(row.status) }}
+            </UBadge>
+            <UBadge v-if="row.pinned" tone="danger">置顶</UBadge>
+            <UBadge v-if="row.featured" tone="warning">精华</UBadge>
+            <UBadge v-if="row.comments_locked">锁定</UBadge>
+          </div>
+        </template>
+        <template #cell-created_at="{ row }">
+          <span class="cell-date">{{ formatPostTime(row.created_at) }}</span>
+        </template>
+        <template #cell-actions="{ row: post }">
+          <div class="row-actions">
+            <template v-if="post.status !== 'deleted'">
+              <UButton
+                size="small"
+                outline
+                :disabled="busy(post)"
+                @click="
+                  moderate(
+                    post,
+                    post.pinned ? 'unpin' : 'pin',
+                    post.pinned ? '取消置顶' : '置顶',
+                  )
+                "
+              >
+                {{ post.pinned ? '取消置顶' : '置顶' }}
+              </UButton>
+              <UButton
+                size="small"
+                outline
+                :disabled="busy(post)"
+                @click="
+                  moderate(
+                    post,
+                    post.featured ? 'unfeature' : 'feature',
+                    post.featured ? '取消精华' : '设为精华',
+                  )
+                "
+              >
+                {{ post.featured ? '取消精华' : '精华' }}
+              </UButton>
+            </template>
+            <template v-if="post.status === 'published'">
+              <UButton
+                size="small"
+                outline
+                :disabled="busy(post)"
+                @click="
+                  moderate(
+                    post,
+                    post.comments_locked ? 'unlock' : 'lock',
+                    post.comments_locked ? '解锁评论' : '锁定评论',
+                  )
+                "
+              >
+                {{ post.comments_locked ? '解锁评论' : '锁定评论' }}
+              </UButton>
+              <UButton
+                size="small"
+                type="warning"
+                outline
+                :disabled="busy(post)"
+                @click="hidePost(post)"
+              >
+                隐藏
+              </UButton>
+            </template>
+            <UButton
+              v-if="post.status !== 'published'"
+              size="small"
+              type="success"
+              outline
+              :disabled="busy(post)"
+              @click="moderate(post, 'restore', '恢复帖子')"
+            >
+              恢复
+            </UButton>
+            <UButton
+              v-if="post.status !== 'deleted'"
+              size="small"
+              type="danger"
+              outline
+              :disabled="busy(post)"
+              @click="removePost(post)"
+            >
+              删除
+            </UButton>
+          </div>
+        </template>
+      </UTable>
       <UEmptyState v-else plain description="没有符合筛选条件的帖子。" />
 
       <div v-if="posts.length" class="table-footer">
@@ -327,39 +350,9 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.filters select,
-.filters input {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: 0;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.filters select:focus,
-.filters input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
-.panel-alert {
-  margin: 10px 0;
-}
-
-.moderation-table {
-  min-width: 900px;
+.moderation-author {
+  width: 190px;
+  max-width: 100%;
 }
 
 .cell-title {

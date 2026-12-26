@@ -5,11 +5,22 @@ import UAlert from '@/components/ui/UAlert.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import USelect from '@/components/ui/USelect.vue'
+import UTable from '@/components/ui/UTable.vue'
 import { ApiError, api, type AuditLogEntry } from '@/api'
 import { AUDIT_EVENT_OPTIONS, auditEventLabel, auditEventTone } from '@/utils/audit'
 
 const PAGE_SIZE = 30
+
+const auditColumns = [
+  { key: 'created_at', label: '时间' },
+  { key: 'event', label: '事件' },
+  { key: 'actor_id', label: '操作者' },
+  { key: 'target_id', label: '目标' },
+  { key: 'detail', label: '详情' },
+]
 
 const logs = ref<AuditLogEntry[]>([])
 const nextCursor = ref<string | null>(null)
@@ -102,18 +113,20 @@ onMounted(() => {
 
     <div class="table-toolbar audit-toolbar">
       <form class="filters" @submit.prevent="applyFilters">
-        <select v-model="filters.event" aria-label="事件筛选">
+        <USelect v-model="filters.event" size="small" aria-label="事件筛选">
           <option v-for="option in AUDIT_EVENT_OPTIONS" :key="option.value" :value="option.value">
             {{ option.label }}
           </option>
-        </select>
-        <input
+        </USelect>
+        <UInput
           v-model="filters.userId"
+          size="small"
+          class="filter-user"
           type="text"
           placeholder="用户 / 目标 UUID（可选）"
           aria-label="用户或目标 ID"
           autocomplete="off"
-        >
+        />
         <UButton size="small" native-type="submit" :disabled="loading">查询</UButton>
         <UButton size="small" outline :disabled="loading" @click="resetFilters">重置</UButton>
       </form>
@@ -124,42 +137,42 @@ onMounted(() => {
 
     <ULoading v-if="loading" text="正在加载审计日志…" />
     <template v-else>
-      <div v-if="logs.length" class="table-scroll">
-        <table class="data-table audit-table">
-          <thead>
-            <tr>
-              <th scope="col">时间</th>
-              <th scope="col">事件</th>
-              <th scope="col">操作者</th>
-              <th scope="col">目标</th>
-              <th scope="col">详情</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="log in logs" :key="log.id">
-              <td class="cell-time">
-                <span>{{ formatTime(log.created_at) }}</span>
-                <small>#{{ log.id }}</small>
-              </td>
-              <td class="cell-event">
-                <UBadge :tone="auditEventTone(log.event)">{{ auditEventLabel(log.event) }}</UBadge>
-                <code v-if="auditEventLabel(log.event) !== log.event">{{ log.event }}</code>
-              </td>
-              <td class="cell-id" :title="log.actor_id ?? undefined">
-                <code v-if="log.actor_id">{{ log.actor_id }}</code>
-                <span v-else class="cell-muted-text">系统 / 数据库</span>
-              </td>
-              <td class="cell-id" :title="log.target_id ?? undefined">
-                <code v-if="log.target_id">{{ log.target_id }}</code>
-                <span v-else class="cell-muted-text">—</span>
-              </td>
-              <td class="cell-detail">
-                <code>{{ formatDetail(log.detail) }}</code>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <UTable
+        v-if="logs.length"
+        class="audit-table"
+        :columns="auditColumns"
+        :rows="logs"
+        row-key="id"
+        min-width="1080px"
+      >
+        <template #cell-created_at="{ row }">
+          <span class="cell-time">
+            {{ formatTime(row.created_at) }}
+            <small>#{{ row.id }}</small>
+          </span>
+        </template>
+        <template #cell-event="{ row }">
+          <div class="cell-event">
+            <UBadge :tone="auditEventTone(row.event)">{{ auditEventLabel(row.event) }}</UBadge>
+            <code v-if="auditEventLabel(row.event) !== row.event">{{ row.event }}</code>
+          </div>
+        </template>
+        <template #cell-actor_id="{ row }">
+          <div class="cell-id" :title="row.actor_id ?? undefined">
+            <code v-if="row.actor_id">{{ row.actor_id }}</code>
+            <span v-else class="cell-muted">系统 / 数据库</span>
+          </div>
+        </template>
+        <template #cell-target_id="{ row }">
+          <div class="cell-id" :title="row.target_id ?? undefined">
+            <code v-if="row.target_id">{{ row.target_id }}</code>
+            <span v-else class="cell-muted">—</span>
+          </div>
+        </template>
+        <template #cell-detail="{ row }">
+          <code class="cell-detail">{{ formatDetail(row.detail) }}</code>
+        </template>
+      </UTable>
       <UEmptyState
         v-else
         plain
@@ -183,50 +196,16 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.filters select,
-.filters input {
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: 0;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.filters input {
+.filter-user {
   width: 260px;
   max-width: 100%;
 }
 
-.filters select:focus,
-.filters input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
-.panel-alert {
-  margin: 10px 0;
-}
-
-.audit-table {
-  min-width: 1080px;
-}
-
 .cell-time {
-  white-space: nowrap;
+  display: inline-block;
   color: var(--text-muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .cell-time small {
@@ -259,18 +238,14 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 
-.cell-muted-text {
-  color: var(--text-muted);
-  font-size: 12px;
+.cell-id .cell-muted {
+  white-space: nowrap;
 }
 
 .cell-detail {
+  display: block;
   min-width: 260px;
   max-width: 440px;
-}
-
-.cell-detail code {
-  display: block;
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.5;

@@ -5,8 +5,11 @@ import Card from '@/components/ui/Card.vue'
 import UAlert from '@/components/ui/UAlert.vue'
 import UButton from '@/components/ui/UButton.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
+import USelect from '@/components/ui/USelect.vue'
+import UTextarea from '@/components/ui/UTextarea.vue'
 import {
   ApiError,
   api,
@@ -198,7 +201,7 @@ watch(
             for-id="post-category"
             hint="没有可选板块时，说明当前账户缺少发帖权限。"
           >
-            <select id="post-category" v-model="form.category_id" :disabled="saving">
+            <USelect id="post-category" v-model="form.category_id" :disabled="saving">
               <option value="" disabled>请选择板块</option>
               <option
                 v-for="item in categoryOptions"
@@ -208,23 +211,23 @@ watch(
               >
                 {{ item.label }}{{ item.disabled ? '（无发帖权限）' : '' }}
               </option>
-            </select>
+            </USelect>
           </UField>
 
           <UField label="标题" for-id="post-title" hint-align="end">
-            <input
+            <UInput
               id="post-title"
               v-model="form.title"
               type="text"
               maxlength="120"
               placeholder="用一句话概括你的帖子"
               :disabled="saving"
-            >
+            />
             <template #hint>{{ form.title.length }} / 120</template>
           </UField>
 
           <UField label="正文（Markdown）" for-id="post-content" hint-align="end">
-            <textarea
+            <UTextarea
               id="post-content"
               v-model="form.content"
               rows="16"

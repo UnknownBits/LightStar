@@ -2,14 +2,20 @@
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import UAlert from '@/components/ui/UAlert.vue'
+import UAvatar from '@/components/ui/UAvatar.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import Card from '@/components/ui/Card.vue'
 import UButton from '@/components/ui/UButton.vue'
+import UDescriptions from '@/components/ui/UDescriptions.vue'
+import UDrawer from '@/components/ui/UDrawer.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import USegmented from '@/components/ui/USegmented.vue'
+import USelect from '@/components/ui/USelect.vue'
+import UTable from '@/components/ui/UTable.vue'
 import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
 import ConsoleOverview from '@/components/console/ConsoleOverview.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
@@ -84,6 +90,14 @@ const userFilterOptions: Array<{ value: '' | AccountStatus; label: string }> = [
   { value: 'active', label: '启用' },
   { value: 'unverified', label: '未验证' },
   { value: 'disabled', label: '禁用' },
+]
+
+const userColumns = [
+  { key: 'user', label: '用户' },
+  { key: 'status', label: '状态' },
+  { key: 'created_at', label: '注册时间' },
+  { key: 'last_login_at', label: '最近登录' },
+  { key: 'actions', label: '操作', align: 'right' as const },
 ]
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -178,6 +192,17 @@ const filteredUsers = computed(() => {
 function formatDate(value?: string | null) {
   return value ? new Date(value).toLocaleString() : '—'
 }
+
+const editInfo = computed(() => {
+  const user = editing.value
+  if (!user) return []
+  return [
+    { key: 'id', label: '用户 ID', value: user.id },
+    { key: 'status', label: '状态', value: accountStatusLabel(user.status) },
+    { key: 'created', label: '注册时间', value: formatDate(user.created_at) },
+    { key: 'login', label: '最近登录', value: formatDate(user.last_login_at) },
+  ]
+})
 
 function messageOf(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback
@@ -330,10 +355,6 @@ async function removeOverride(permission: string) {
   }
 }
 
-function onEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeEditor()
-}
-
 onMounted(() => {
   if (!auth.isAuthenticated) return
   void load()
@@ -386,7 +407,7 @@ onMounted(() => {
         <div class="sidebar__footer">
           <template v-if="!sidebarCollapsed">
             <div class="sidebar__profile">
-              <span class="sidebar__avatar">{{ (auth.user?.display_name ?? 'A').slice(0, 1).toUpperCase() }}</span>
+              <UAvatar :name="auth.user?.display_name" tone="green" solid aria-hidden="true" />
               <div>
                 <strong>{{ auth.user?.display_name }}</strong>
                 <small>账户</small>
@@ -395,7 +416,13 @@ onMounted(() => {
             <ULink to="/account">我的账户</ULink>
             <ULink to="/">返回首页</ULink>
           </template>
-          <span v-else class="sidebar__avatar" title="我的账户">A</span>
+          <UAvatar
+            v-else
+            :name="auth.user?.display_name"
+            tone="green"
+            solid
+            title="我的账户"
+          />
         </div>
       </aside>
 
@@ -431,67 +458,63 @@ onMounted(() => {
                 aria-label="按状态筛选用户"
               />
               <div class="table-toolbar__group">
-                <div class="search-field">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="m20 20-3.5-3.5" />
-                  </svg>
-                  <input
-                    v-model="userQuery"
-                    type="search"
-                    placeholder="搜索昵称、邮箱或 ID…"
-                    aria-label="搜索用户"
-                  >
-                </div>
+                <UInput
+                  v-model="userQuery"
+                  size="small"
+                  class="user-search"
+                  type="search"
+                  placeholder="搜索昵称、邮箱或 ID…"
+                  aria-label="搜索用户"
+                >
+                  <template #prefix>
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m20 20-3.5-3.5" />
+                    </svg>
+                  </template>
+                </UInput>
                 <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
               </div>
             </div>
 
             <ULoading v-if="loading && !users.length" text="正在加载用户…" />
-            <div v-else-if="filteredUsers.length" class="table-scroll">
-              <table class="data-table users-table">
-                <thead>
-                  <tr>
-                    <th scope="col">用户</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">注册时间</th>
-                    <th scope="col">最近登录</th>
-                    <th scope="col" class="cell-actions">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in filteredUsers" :key="row.id">
-                    <td>
-                      <div class="cell-identity">
-                        <span class="cell-avatar" aria-hidden="true">
-                          {{ (row.display_name || '?').slice(0, 1).toUpperCase() }}
-                        </span>
-                        <div class="cell-identity__text">
-                          <ULink :to="`/user/${row.id}`" class="cell-identity__title">
-                            {{ row.display_name }}
-                          </ULink>
-                          <div class="cell-identity__sub" :title="row.email">
-                            {{ row.email ?? '—' }}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <UBadge :tone="accountStatusTone(row.status)">
-                        {{ accountStatusLabel(row.status) }}
-                      </UBadge>
-                    </td>
-                    <td class="cell-date">{{ formatDate(row.created_at) }}</td>
-                    <td class="cell-date">{{ formatDate(row.last_login_at) }}</td>
-                    <td class="cell-actions">
-                      <div class="row-actions">
-                        <UButton size="small" outline @click="openEditor(row)">修改</UButton>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <UTable
+              v-else-if="filteredUsers.length"
+              :columns="userColumns"
+              :rows="filteredUsers"
+              row-key="id"
+              min-width="700px"
+            >
+              <template #cell-user="{ row }">
+                <div class="cell-identity">
+                  <UAvatar size="small" :name="row.display_name" aria-hidden="true" />
+                  <div class="cell-identity__text">
+                    <ULink :to="`/user/${row.id}`" class="cell-identity__title">
+                      {{ row.display_name }}
+                    </ULink>
+                    <div class="cell-identity__sub" :title="row.email">
+                      {{ row.email ?? '—' }}
+                    </div>
+                  </div>
+                </div>
+              </template>
+              <template #cell-status="{ row }">
+                <UBadge :tone="accountStatusTone(row.status)">
+                  {{ accountStatusLabel(row.status) }}
+                </UBadge>
+              </template>
+              <template #cell-created_at="{ row }">
+                <span class="cell-date">{{ formatDate(row.created_at) }}</span>
+              </template>
+              <template #cell-last_login_at="{ row }">
+                <span class="cell-date">{{ formatDate(row.last_login_at) }}</span>
+              </template>
+              <template #cell-actions="{ row }">
+                <div class="row-actions">
+                  <UButton size="small" outline @click="openEditor(row)">修改</UButton>
+                </div>
+              </template>
+            </UTable>
             <UEmptyState v-else plain description="没有符合条件的用户。" />
 
             <div v-if="users.length" class="table-footer">
@@ -514,125 +537,117 @@ onMounted(() => {
       </main>
     </div>
 
-    <template v-if="editing">
-      <div class="drawer-mask" @click="closeEditor"></div>
-      <aside
-        class="user-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="编辑用户"
-      >
-        <header class="user-drawer__head">
-          <div>
-            <h2>编辑用户</h2>
-            <p>{{ editing.display_name }} · {{ editing.email ?? '—' }}</p>
+    <UDrawer
+      v-if="editing"
+      :open="true"
+      title="编辑用户"
+      :subtitle="`${editing.display_name} · ${editing.email ?? '—'}`"
+      @close="closeEditor"
+    >
+      <UAlert v-if="drawerError" variant="error">{{ drawerError }}</UAlert>
+      <UAlert v-if="drawerNotice" variant="success">{{ drawerNotice }}</UAlert>
+      <ULoading v-if="drawerLoading" text="正在读取用户权限…" />
+
+      <template v-else>
+        <section class="user-drawer__section">
+          <h3>角色</h3>
+          <UField label="用户角色" for-id="edit-role">
+            <USelect
+              id="edit-role"
+              v-model="editRole"
+              class="drawer-select"
+              :disabled="!canManageAuthorization || !canUpdateRole || !assignableRoles.includes(editRole)"
+            >
+              <option v-for="role in roleChoices" :key="role" :value="role">
+                {{ roleLabel(role) }}（{{ role }}）
+              </option>
+            </USelect>
+          </UField>
+          <p v-if="!canUpdateRole" class="drawer-hint">
+            当前账户没有修改角色的权限，仅可调整个人权限覆盖。
+          </p>
+        </section>
+
+        <section class="user-drawer__section">
+          <div class="drawer-section-head">
+            <h3>个人权限覆盖</h3>
+            <UButton
+              size="small"
+              type="danger"
+              outline
+              :disabled="!canManageAuthorization || profileSaving || !editOverrides.length"
+              @click="clearOverrides"
+            >
+              清空全部
+            </UButton>
           </div>
-          <button class="user-drawer__close" type="button" aria-label="关闭" @click="closeEditor">
-            ×
-          </button>
-        </header>
+          <p class="drawer-hint">有效权限 = 角色继承权限 ∪ allow − deny；deny 始终优先。</p>
 
-        <div class="user-drawer__body" tabindex="-1" @keydown="onEscape">
-          <UAlert v-if="drawerError" variant="error">{{ drawerError }}</UAlert>
-          <UAlert v-if="drawerNotice" variant="success">{{ drawerNotice }}</UAlert>
-          <ULoading v-if="drawerLoading" text="正在读取用户权限…" />
-
-          <template v-else>
-            <section class="user-drawer__section">
-              <h3>角色</h3>
-              <UField label="用户角色" for-id="edit-role">
-                <select
-                  id="edit-role"
-                  v-model="editRole"
-                  :disabled="!canManageAuthorization || !canUpdateRole || !assignableRoles.includes(editRole)"
-                >
-                  <option v-for="role in roleChoices" :key="role" :value="role">
-                    {{ roleLabel(role) }}（{{ role }}）
-                  </option>
-                </select>
-              </UField>
-              <p v-if="!canUpdateRole" class="drawer-hint">
-                当前账户没有修改角色的权限，仅可调整个人权限覆盖。
-              </p>
-            </section>
-
-            <section class="user-drawer__section">
-              <div class="drawer-section-head">
-                <h3>个人权限覆盖</h3>
-                <UButton
-                  size="small"
-                  type="danger"
-                  outline
-                  :disabled="!canManageAuthorization || profileSaving || !editOverrides.length"
-                  @click="clearOverrides"
-                >
-                  清空全部
-                </UButton>
-              </div>
-              <p class="drawer-hint">有效权限 = 角色继承权限 ∪ allow − deny；deny 始终优先。</p>
-
-              <ul v-if="editOverrides.length" class="override-list">
-                <li v-for="item in editOverrides" :key="item.permission">
-                  <UBadge :tone="item.effect === 'deny' ? 'danger' : 'success'">
-                    {{ item.effect === 'deny' ? '拒绝' : '允许' }}
-                  </UBadge>
-                  <code>{{ item.permission }}</code>
-                  <UButton
-                    size="small"
-                    outline
-                    :disabled="!canManageAuthorization || profileSaving"
-                    @click="removeOverride(item.permission)"
-                  >
-                    移除
-                  </UButton>
-                </li>
-              </ul>
-              <UEmptyState v-else plain description="该用户没有个人权限覆盖。" />
-
-              <div class="override-add">
-                <select v-model="newPermission" aria-label="选择权限" :disabled="!canManageAuthorization || profileSaving">
-                  <option value="" disabled>选择权限…</option>
-                  <option v-for="item in availablePermissions" :key="item.permission" :value="item.permission">
-                    {{ item.permission }} — {{ item.description }}
-                  </option>
-                </select>
-                <select v-model="newEffect" aria-label="覆盖方式" :disabled="!canManageAuthorization || profileSaving">
-                  <option value="allow">allow</option>
-                  <option value="deny">deny</option>
-                </select>
-                <UButton
-                  size="small"
-                  :disabled="!canManageAuthorization || profileSaving || !newPermission"
-                  @click="addOverride"
-                >
-                  添加
-                </UButton>
-              </div>
-            </section>
-
-            <section class="user-drawer__section">
-              <h3>账户信息</h3>
-              <dl class="drawer-info">
-                <div><dt>用户 ID</dt><dd>{{ editing.id }}</dd></div>
-                <div><dt>状态</dt><dd>{{ accountStatusLabel(editing.status) }}</dd></div>
-                <div><dt>注册时间</dt><dd>{{ formatDate(editing.created_at) }}</dd></div>
-                <div><dt>最近登录</dt><dd>{{ formatDate(editing.last_login_at) }}</dd></div>
-              </dl>
-            </section>
-
-            <div class="user-drawer__actions">
+          <ul v-if="editOverrides.length" class="override-list">
+            <li v-for="item in editOverrides" :key="item.permission">
+              <UBadge :tone="item.effect === 'deny' ? 'danger' : 'success'">
+                {{ item.effect === 'deny' ? '拒绝' : '允许' }}
+              </UBadge>
+              <code>{{ item.permission }}</code>
               <UButton
+                size="small"
+                outline
                 :disabled="!canManageAuthorization || profileSaving"
-                @click="saveAuthorization"
+                @click="removeOverride(item.permission)"
               >
-                {{ profileSaving ? '保存中…' : '保存修改' }}
+                移除
               </UButton>
-              <UButton outline @click="closeEditor">关闭</UButton>
-            </div>
-          </template>
-        </div>
-      </aside>
-    </template>
+            </li>
+          </ul>
+          <UEmptyState v-else plain description="该用户没有个人权限覆盖。" />
+
+          <div class="override-add">
+            <USelect
+              v-model="newPermission"
+              class="override-permission"
+              aria-label="选择权限"
+              :disabled="!canManageAuthorization || profileSaving"
+            >
+              <option value="" disabled>选择权限…</option>
+              <option v-for="item in availablePermissions" :key="item.permission" :value="item.permission">
+                {{ item.permission }} — {{ item.description }}
+              </option>
+            </USelect>
+            <USelect
+              v-model="newEffect"
+              class="override-effect"
+              aria-label="覆盖方式"
+              :disabled="!canManageAuthorization || profileSaving"
+            >
+              <option value="allow">allow</option>
+              <option value="deny">deny</option>
+            </USelect>
+            <UButton
+              size="small"
+              :disabled="!canManageAuthorization || profileSaving || !newPermission"
+              @click="addOverride"
+            >
+              添加
+            </UButton>
+          </div>
+        </section>
+
+        <section class="user-drawer__section">
+          <h3>账户信息</h3>
+          <UDescriptions :items="editInfo" layout="vertical" class="drawer-info" />
+        </section>
+      </template>
+
+      <template #footer>
+        <UButton
+          :disabled="!canManageAuthorization || profileSaving"
+          @click="saveAuthorization"
+        >
+          {{ profileSaving ? '保存中…' : '保存修改' }}
+        </UButton>
+        <UButton outline @click="closeEditor">关闭</UButton>
+      </template>
+    </UDrawer>
   </div>
 </template>
 
@@ -702,19 +717,6 @@ onMounted(() => {
   margin-bottom: 4px;
   border-bottom: 1px solid var(--border);
 }
-.sidebar__avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border-radius: 50%;
-  background: var(--success);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-}
 .sidebar__profile strong { display: block; color: var(--text); font-size: 13px; }
 .sidebar__profile small { display: block; color: var(--text-muted); font-size: 11px; }
 
@@ -724,76 +726,17 @@ onMounted(() => {
 
 .user-card { width: 100%; }
 .console-main .page-header { margin-bottom: 18px; }
-.users-table { min-width: 700px; }
+.user-search { width: 220px; max-width: 100%; }
+.search-icon { width: 15px; height: 15px; }
 .cell-date { white-space: nowrap; color: var(--text-muted); font-size: 12px; }
-.intro { font-size: 13px; }
 
-/* 编辑用户：遮罩 + 右侧抽屉 */
-.drawer-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(0, 0, 0, .55);
-  backdrop-filter: blur(2px);
-}
-.user-drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 41;
-  width: min(460px, 100vw);
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--border);
-  background: var(--surface-strong);
-  box-shadow: -12px 0 40px rgba(0, 0, 0, .3);
-}
-.user-drawer__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 20px;
-  border-bottom: 1px solid var(--border);
-}
-.user-drawer__head h2 { font-size: 20px; }
-.user-drawer__head p { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
-.user-drawer__close {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 28px;
-  line-height: 1;
-  cursor: pointer;
-}
-.user-drawer__close:hover { color: var(--text); }
-.user-drawer__body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  overflow-y: auto;
-}
+/* 编辑用户抽屉内的分组与权限覆盖 */
 .user-drawer__section { padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .user-drawer__section h3 { margin-bottom: 10px; font-size: 15px; }
 .drawer-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.drawer-hint { color: var(--text-muted); font-size: 12px; }
+.drawer-hint { margin: 8px 0; color: var(--text-muted); font-size: 12px; }
 .user-drawer__section .u-field + .u-field { margin-top: 12px; }
-.user-drawer__section select {
-  width: 100%;
-  padding: 9px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: 0;
-}
-.user-drawer__section select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-10); }
-.user-drawer__section select:disabled { opacity: .65; cursor: not-allowed; }
+.drawer-select { width: 100%; }
 .override-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; list-style: none; }
 .override-list li {
   display: flex;
@@ -805,12 +748,12 @@ onMounted(() => {
 }
 .override-list code { flex: 1; color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
 .override-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.override-add select { flex: 1; min-width: 160px; }
-.drawer-info { display: flex; flex-direction: column; gap: 8px; }
-.drawer-info div { padding: 8px 10px; border-radius: 10px; background: var(--accent-10); }
-.drawer-info dt { color: var(--text-muted); font-size: 12px; }
-.drawer-info dd { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
-.user-drawer__actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.override-permission { flex: 1; min-width: 160px; }
+.drawer-info :deep(.u-descriptions__item) {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--accent-10);
+}
 
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }

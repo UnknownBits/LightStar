@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import Card from '@/components/ui/Card.vue'
 import UAlert from '@/components/ui/UAlert.vue'
 import UButton from '@/components/ui/UButton.vue'
+import UDivider from '@/components/ui/UDivider.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
@@ -75,7 +77,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
         <UAlert v-if="notice && !error" variant="info">{{ notice }}</UAlert>
 
         <UField label="邮箱" for-id="email">
-          <input
+          <UInput
             id="email"
             v-model="email"
             name="email"
@@ -84,30 +86,31 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
             placeholder="you@example.com"
             :disabled="loading"
             required
-          >
+          />
         </UField>
 
         <UField label="密码" for-id="password">
-          <div class="input-affix">
-            <input
-              id="password"
-              v-model="password"
-              name="password"
-              :type="showPassword ? 'text' : 'password'"
-              autocomplete="current-password"
-              placeholder="请输入密码"
-              :disabled="loading"
-              required
-            >
-            <button
-              class="affix-btn"
-              type="button"
-              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-              @click="showPassword = !showPassword"
-            >
-              {{ showPassword ? '隐藏' : '显示' }}
-            </button>
-          </div>
+          <UInput
+            id="password"
+            v-model="password"
+            name="password"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="current-password"
+            placeholder="请输入密码"
+            :disabled="loading"
+            required
+          >
+            <template #suffix>
+              <button
+                class="affix-btn"
+                type="button"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                @click="showPassword = !showPassword"
+              >
+                {{ showPassword ? '隐藏' : '显示' }}
+              </button>
+            </template>
+          </UInput>
         </UField>
 
         <UButton size="large" native-type="submit" block :disabled="loading">
@@ -115,7 +118,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
         </UButton>
       </form>
 
-      <div class="divider">其他登录方式</div>
+      <UDivider text="其他登录方式" class="auth__divider" />
 
       <div class="third-party__grid">
         <UButton outline size="small" block :disabled="loading" @click="chooseThirdParty('微软')">
@@ -175,19 +178,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
   gap: 16px;
 }
 
-.input-affix {
-  position: relative;
-}
-
-.auth .input-affix input#password {
-  padding-right: 64px;
-}
-
 .affix-btn {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
   padding: 4px 8px;
   border: 0;
   border-radius: 8px;
@@ -202,21 +193,8 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
   background: var(--accent-10);
 }
 
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.auth__divider {
   margin: 14px 0 12px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.divider::before,
-.divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--border);
 }
 
 .third-party__grid {

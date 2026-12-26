@@ -6,8 +6,12 @@ import UAlert from '@/components/ui/UAlert.vue'
 import UBadge from '@/components/ui/UBadge.vue'
 import Card from '@/components/ui/Card.vue'
 import UButton from '@/components/ui/UButton.vue'
+import UDescriptions from '@/components/ui/UDescriptions.vue'
 import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
+import UModal from '@/components/ui/UModal.vue'
+import UStatistic from '@/components/ui/UStatistic.vue'
 import { ApiError, api, type SessionView } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import { accountStatusLabel, accountStatusTone } from '@/utils/account-status'
@@ -46,6 +50,14 @@ const stats = computed(() => [
 
 const statusLabel = computed(() => accountStatusLabel(auth.user?.status))
 const isUnverified = computed(() => auth.user?.status === 'unverified')
+const passwordInfo = computed(() => [
+  { key: 'status', label: '账户状态', value: statusLabel.value },
+  { key: 'login', label: '登录方式', value: auth.user?.has_password ? '邮箱 + 密码' : '通行密钥' },
+  { key: 'created', label: '注册时间', value: formatDate(auth.user?.created_at) },
+])
+const appearanceInfo = [
+  { key: 'theme', label: '当前主题', value: '跟随系统（浅色 / 深色）' },
+]
 
 const verifyCode = ref('')
 const sendingCode = ref(false)
@@ -250,15 +262,18 @@ openProfile()
           <strong>邮箱未验证</strong>
           <span class="status-note__text">验证邮箱后账户会显示为“启用”。社区功能不受影响。</span>
           <div class="verify-box">
-            <input
+            <UInput
               v-model="verifyCode"
+              size="small"
+              class="verify-input"
               type="text"
               inputmode="numeric"
               maxlength="6"
               placeholder="6 位验证码"
+              aria-label="6 位验证码"
               :disabled="verifying"
               @keyup.enter="submitVerify"
-            >
+            />
             <UButton size="small" :disabled="verifying || verifyCode.length !== 6" @click="submitVerify">
               {{ verifying ? '验证中…' : '验证' }}
             </UButton>
@@ -275,12 +290,12 @@ openProfile()
             <p class="panel__desc">更新您的姓名和电子邮件地址</p>
 
             <UField label="名称" for-id="profile-name">
-              <input id="profile-name" v-model="profile.name" type="text" maxlength="32">
+              <UInput id="profile-name" v-model="profile.name" type="text" maxlength="32" />
             </UField>
             <UField label="电子邮件地址" for-id="profile-email">
-              <input id="profile-email" v-model="profile.email" type="email">
+              <UInput id="profile-email" v-model="profile.email" type="email" />
             </UField>
-            <div class="panel__actions">
+            <div class="panel-actions">
               <UButton size="small" :disabled="saving || !profile.name.trim() || !profile.email.trim()" @click="saveProfile">
                 {{ saving ? '保存中…' : '保存' }}
               </UButton>
@@ -297,17 +312,27 @@ openProfile()
             </div>
           </section>
 
-          <div v-if="showDeleteConfirm" class="confirm-mask" @click.self="showDeleteConfirm = false">
-            <div class="confirm" role="alertdialog" aria-label="确认删除账户">
-              <h3>确认删除账户</h3>
-              <p>请输入当前密码以确认删除。此操作不可撤销。</p>
-              <input v-model="deletePassword" type="password" placeholder="当前密码" aria-label="当前密码">
-              <div class="confirm__actions">
-                <UButton size="small" outline @click="showDeleteConfirm = false">取消</UButton>
-                <UButton type="danger" size="small" :disabled="deleting || !deletePassword" @click="deleteAccount">确认删除</UButton>
-              </div>
-            </div>
-          </div>
+          <UModal
+            :open="showDeleteConfirm"
+            title="确认删除账户"
+            description="请输入当前密码以确认删除。此操作不可撤销。"
+            role="alertdialog"
+            @close="showDeleteConfirm = false"
+          >
+            <UInput
+              v-model="deletePassword"
+              class="confirm-input"
+              type="password"
+              placeholder="当前密码"
+              aria-label="当前密码"
+            />
+            <template #footer>
+              <UButton size="small" outline @click="showDeleteConfirm = false">取消</UButton>
+              <UButton type="danger" size="small" :disabled="deleting || !deletePassword" @click="deleteAccount">
+                确认删除
+              </UButton>
+            </template>
+          </UModal>
         </template>
 
         <!-- 密码 -->
@@ -315,18 +340,11 @@ openProfile()
           <section class="panel">
             <h2>密码</h2>
             <p class="panel__desc">当前账户的密码登录状态</p>
-            <div class="info-row">
-              <span>账户状态</span>
-              <UBadge :tone="accountStatusTone(auth.user?.status)">{{ statusLabel }}</UBadge>
-            </div>
-            <div class="info-row">
-              <span>登录方式</span>
-              <strong>{{ auth.user?.has_password ? '邮箱 + 密码' : '通行密钥' }}</strong>
-            </div>
-            <div class="info-row">
-              <span>注册时间</span>
-              <strong>{{ formatDate(auth.user?.created_at) }}</strong>
-            </div>
+            <UDescriptions :items="passwordInfo" bordered>
+              <template #value-status>
+                <UBadge :tone="accountStatusTone(auth.user?.status)">{{ statusLabel }}</UBadge>
+              </template>
+            </UDescriptions>
             <p class="hint">如需重置密码，请联系管理员。</p>
           </section>
 
@@ -361,7 +379,7 @@ openProfile()
             </ul>
             <p v-else class="hint">暂无登录设备记录。</p>
 
-            <div class="panel__actions">
+            <div class="panel-actions">
               <UButton outline size="small" :disabled="sessionsLoading" @click="loadSessions">
                 {{ sessionsLoading ? '刷新中…' : '刷新设备列表' }}
               </UButton>
@@ -386,7 +404,7 @@ openProfile()
             </ul>
             <p v-else class="hint">尚未添加通行密钥。</p>
 
-            <div class="panel__actions">
+            <div class="panel-actions">
               <UButton v-if="auth.webAuthnAvailable" size="small" :disabled="auth.busy" @click="addPasskey">添加通行密钥</UButton>
               <UButton outline size="small" :disabled="auth.busy" @click="logout">退出登录</UButton>
             </div>
@@ -398,21 +416,20 @@ openProfile()
           <section class="panel">
             <h2>外观</h2>
             <p class="panel__desc">界面主题会跟随系统偏好自动切换</p>
-            <div class="info-row">
-              <span>当前主题</span>
-              <strong>跟随系统（浅色 / 深色）</strong>
-            </div>
+            <UDescriptions :items="appearanceInfo" bordered class="appearance-info" />
             <p class="hint">修改系统主题偏好后，页面会自动更新。</p>
           </section>
         </template>
 
         <!-- 统计 -->
         <div class="stats">
-          <div v-for="item in stats" :key="item.label" class="stat">
-            <span class="stat__label">{{ item.label }}</span>
-            <strong class="stat__value">{{ item.value }}</strong>
-            <small>{{ item.detail }}</small>
-          </div>
+          <UStatistic
+            v-for="item in stats"
+            :key="item.label"
+            :title="item.label"
+            :value="item.value"
+            :description="item.detail"
+          />
         </div>
       </div>
     </div>
@@ -461,7 +478,6 @@ openProfile()
 }
 .panel h2 { font-size: 18px; }
 .panel__desc { margin-top: 4px; margin-bottom: 18px; font-size: 13px; }
-.panel__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
 .panel .u-field { margin-bottom: 14px; }
 
@@ -474,25 +490,10 @@ openProfile()
 .danger-box strong { color: var(--danger); font-size: 14px; }
 .danger-box p { margin: 6px 0 14px; font-size: 13px; }
 
-.confirm-mask {
-  position: fixed; inset: 0; z-index: 60;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, .6);
+.confirm-input {
+  width: 100%;
+  margin-top: 12px;
 }
-.confirm {
-  width: min(380px, calc(100% - 32px));
-  padding: 20px;
-  border: 1px solid var(--border); border-radius: 14px;
-  background: var(--surface-strong);
-}
-.confirm h3 { font-size: 16px; margin-bottom: 8px; }
-.confirm p { font-size: 13px; line-height: 1.6; }
-.confirm input {
-  width: 100%; margin-top: 14px; padding: 9px 12px;
-  border: 1px solid var(--border); border-radius: 10px;
-  background: var(--surface); color: var(--text); font: inherit; font-size: 13px;
-}
-.confirm__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 .passkeys { display: flex; flex-direction: column; gap: 8px; list-style: none; }
 .passkeys li {
@@ -512,31 +513,14 @@ openProfile()
 .devices strong { color: var(--text); font-size: 13px; }
 .devices small { color: var(--text-muted); font-size: 11px; }
 
-.info-row {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px;
-}
-.info-row > span:first-child { color: var(--text-muted); }
-.info-row strong { color: var(--text); }
 .hint { margin-top: 14px; font-size: 12px; }
 
 .status-note__text { color: var(--text-muted); }
-.verify-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-.verify-box input {
-  width: 160px; padding: 8px 10px; border-radius: 8px;
-  border: 1px solid var(--border); background: var(--surface-strong);
-  color: var(--text); font: inherit; letter-spacing: 2px; outline: 0;
-}
+.verify-box { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.verify-input { width: 160px; }
+.verify-input :deep(.u-input__control) { letter-spacing: 2px; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.stat {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 14px; border: 1px solid var(--border); border-radius: 12px;
-  background: var(--surface);
-}
-.stat__label { color: var(--text-muted); font-size: 12px; }
-.stat__value { color: var(--text); font-size: 24px; font-weight: 700; }
-.stat small { color: var(--text-muted); font-size: 11px; }
 
 @media (max-width: 760px) {
   .settings__layout { grid-template-columns: 1fr; }
