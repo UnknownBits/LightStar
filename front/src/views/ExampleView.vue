@@ -131,6 +131,22 @@ function recordButtonClick() {
   buttonClicks.value += 1
 }
 
+const alertInstanceKey = ref(0)
+const alertVisible = ref(true)
+const alertEvent = ref('尚未关闭')
+function onAlertClose() {
+  alertVisible.value = false
+  alertEvent.value = 'close 已触发，等待 after-close…'
+}
+function onAlertAfterClose() {
+  alertEvent.value = 'close → after-close 已完成'
+}
+function reopenAlert() {
+  alertInstanceKey.value += 1
+  alertVisible.value = true
+  alertEvent.value = '已重新显示（尚未关闭）'
+}
+
 const badgeVariants: Array<{ tone: BadgeTone; label: string }> = [
   { tone: 'accent', label: 'accent' },
   { tone: 'success', label: 'success' },
@@ -493,7 +509,7 @@ function handleRefresh(key: OverviewEventKey) {
         </template>
       </PageHeader>
 
-      <UAlert variant="info">
+      <UAlert variant="info" show-icon>
         <p>
           本页仅在 Vite 开发模式（<code>import.meta.env.DEV</code>）注册，生产构建不包含
           <code>/example</code>
@@ -601,24 +617,117 @@ function handleRefresh(key: OverviewEventKey) {
           id="example-u-alert"
           title="UAlert"
           path="components/ui/UAlert.vue"
-          description="4 种语义 variant，默认 role 为 status（error 为 alert），可通过 action 插槽放置操作。"
+          description="对齐 Ant Design Alert：variant（兼容 type 别名）语义、message / description / 默认插槽、showIcon / icon、action、closable 与 close / after-close 事件、banner 通栏；error 默认 role=alert，其余 status。"
         >
           <div class="variant-stack">
-            <UAlert variant="info">
-              信息（info）：用于不会打断操作的补充说明。
-            </UAlert>
-            <UAlert variant="success">
-              成功（success）：设置已保存。
-            </UAlert>
-            <UAlert variant="warning">
-              警告（warning）：请确认当前操作的影响。
-            </UAlert>
-            <UAlert variant="error">
-              错误（error）：演示带操作按钮的错误提示。
-              <template #action>
-                <UButton size="small" outline @click="recordButtonClick">重试</UButton>
-              </template>
-            </UAlert>
+            <div class="variant-row">
+              <span class="variant-label">variant / type（info / success / warning / error）</span>
+              <div class="variant-stack">
+                <UAlert variant="info">
+                  信息（info）：用于不会打断操作的补充说明。
+                </UAlert>
+                <UAlert variant="success">
+                  成功（success）：设置已保存。
+                </UAlert>
+                <UAlert variant="warning">
+                  警告（warning）：请确认当前操作的影响。
+                </UAlert>
+                <UAlert variant="error">
+                  错误（error）：演示带操作按钮的错误提示。
+                  <template #action>
+                    <UButton size="small" outline @click="recordButtonClick">重试</UButton>
+                  </template>
+                </UAlert>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">show-icon + message / description</span>
+              <div class="variant-stack">
+                <UAlert
+                  variant="success"
+                  show-icon
+                  message="邮箱验证成功"
+                  description="验证链接已生效，账户状态已更新为启用。"
+                />
+                <UAlert
+                  type="warning"
+                  show-icon
+                  message="配额即将用尽"
+                  description="本月测试邮件额度剩余 2 次；type 可作为 variant 的别名。"
+                />
+                <UAlert
+                  variant="info"
+                  show-icon
+                  icon="📌"
+                  message="icon 属性"
+                  description="传入字符串即可自定义图标；#icon 插槽可渲染任意节点。"
+                />
+                <UAlert
+                  variant="info"
+                  show-icon
+                  message="action 属性"
+                  description="右侧操作也可以直接通过 action 属性传入文本。"
+                  action="稍后处理"
+                />
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">icon / action / closeIcon 插槽</span>
+              <UAlert
+                variant="info"
+                show-icon
+                closable
+                close-label="关闭自定义图标提示"
+                message="自定义图标与插槽"
+                description="图标、操作与关闭按钮均可通过插槽替换。"
+              >
+                <template #icon>
+                  <span aria-hidden="true">★</span>
+                </template>
+                <template #action>
+                  <UButton size="small" outline @click="recordButtonClick">知道了</UButton>
+                </template>
+                <template #closeIcon>
+                  <span aria-hidden="true">✕</span>
+                </template>
+              </UAlert>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">closable + close / after-close 事件</span>
+              <div class="variant-stack">
+                <UAlert
+                  :key="alertInstanceKey"
+                  variant="info"
+                  show-icon
+                  closable
+                  close-label="关闭可关闭提示"
+                  message="可关闭提示"
+                  :description="`点击右侧关闭按钮；当前状态：${alertEvent}`"
+                  @close="onAlertClose"
+                  @after-close="onAlertAfterClose"
+                />
+                <div class="variant-demo">
+                  <UButton size="small" outline :disabled="alertVisible" @click="reopenAlert">
+                    重新显示
+                  </UButton>
+                  <span class="variant-label">{{ alertEvent }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">banner（无圆角通栏公告）</span>
+              <UAlert
+                type="success"
+                banner
+                show-icon
+                message="banner 公告模式"
+                description="无圆角、通栏铺展，适合页面顶部通知。"
+              />
+            </div>
           </div>
         </ExampleBlock>
 
