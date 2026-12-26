@@ -36,6 +36,8 @@ interface OverviewUser {
 const props = defineProps<{
   users: OverviewUser[]
   loading: boolean
+  /** 覆盖当前登录态权限，仅用于组件示例/测试；省略时读取 auth store。 */
+  permissions?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +46,12 @@ const emit = defineEmits<{
 }>()
 
 const auth = useAuthStore()
+
+/** 权限判定：传入 permissions 时按覆盖值计算，否则沿用当前会话权限。 */
+function can(permission: string): boolean {
+  if (props.permissions) return props.permissions.includes(permission)
+  return auth.can(permission)
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const WEEK_MS = 7 * DAY_MS
@@ -418,7 +426,7 @@ function userSubtitle(user: OverviewUser): string {
   return `ID ${user.id.slice(0, 8)}`
 }
 
-const canAudit = computed(() => auth.can('audit:read'))
+const canAudit = computed(() => can('audit:read'))
 const recentLogs = ref<AuditLogEntry[]>([])
 const auditLoading = ref(false)
 const auditError = ref('')
@@ -468,21 +476,21 @@ function relativeTime(value: string): string {
 
 const quickActions = computed(() => {
   const actions: Array<{ label: string; description: string; target: ViewTarget }> = []
-  if (auth.can('user:read')) {
+  if (can('user:read')) {
     actions.push({
       label: '用户列表',
       description: '查看与编辑账户角色权限',
       target: 'users',
     })
   }
-  if (auth.can('post:moderate')) {
+  if (can('post:moderate')) {
     actions.push({
       label: '帖子管理',
       description: '审核帖子与评论',
       target: 'post-moderation',
     })
   }
-  if (auth.can('post:category:manage')) {
+  if (can('post:category:manage')) {
     actions.push({
       label: '帖子板块',
       description: '管理板块与发帖权限',
@@ -511,12 +519,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="loading && !users.length && auth.can('user:read')" class="dashboard dashboard--loading">
+  <div v-if="loading && !users.length && can('user:read')" class="dashboard dashboard--loading">
     <ULoading text="正在加载概览数据…" />
   </div>
 
   <div v-else class="dashboard">
-    <div v-if="auth.can('user:read')" class="stats-grid">
+    <div v-if="can('user:read')" class="stats-grid">
       <StatCard
         title="总用户数"
         :value="formatNumber(totalUsers)"
@@ -559,7 +567,7 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div v-if="auth.can('user:read')" class="dashboard-grid">
+    <div v-if="can('user:read')" class="dashboard-grid">
       <section class="dash-panel overview-panel">
         <header class="panel-head">
           <div>
@@ -649,8 +657,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="dashboard-bottom" :class="{ 'dashboard-bottom--single': !auth.can('user:read') }">
-      <section v-if="auth.can('user:read')" class="dash-panel recent-panel">
+    <div class="dashboard-bottom" :class="{ 'dashboard-bottom--single': !can('user:read') }">
+      <section v-if="can('user:read')" class="dash-panel recent-panel">
         <header class="panel-head">
           <div>
             <h3>近期用户</h3>
