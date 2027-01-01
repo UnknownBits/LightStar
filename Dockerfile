@@ -26,6 +26,9 @@ RUN npm run build
 
 # ---------------------------------------------------------------- 后端
 FROM rust:1-bookworm AS backend
+# 限制并行编译数，避免在内存较小的构建环境（如 Docker Desktop 默认 2GB）中 OOM
+ARG CARGO_BUILD_JOBS=2
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 WORKDIR /build/server
 
 # 先用空 main 编译依赖，源码变动时只重编本 crate

@@ -35,6 +35,32 @@ curl -fsS "https://$(grep '^DOMAIN=' .env | cut -d= -f2)/api/health"
 docker compose logs -f caddy             # 首次启动会看到 ACME 签发日志
 ```
 
+## 本地 Docker 完整部署（不依赖公网域名）
+
+用于在本机一次性启动完整栈：`Caddy → app → PostgreSQL + Redis`，不申请 TLS 证书，只监听 `127.0.0.1`。
+
+```bash
+# 在仓库根目录执行
+cp deploy/.env.local.example deploy/.env.local
+# 编辑 deploy/.env.local，填写 POSTGRES_PASSWORD、REDIS_PASSWORD、MAIL_SETTINGS_KEY
+
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml up -d --build
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml ps
+curl -fsS http://localhost:8080/api/health
+```
+
+- 访问地址：`http://localhost:8080`（`localhost` 属于安全上下文，通行密钥可直接使用）。
+- 首次启动会创建 `SUPER_EMAIL` 对应的 super 账户，初始密码只打印一次到 app 日志：
+  ```bash
+  docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml logs app
+  ```
+  保存后立即登录修改；忘记时执行 `... exec app lightstar-server reset-password`。
+- 该模式使用 HTTP 与 `COOKIE_SECURE=false`，仅适用于本机开发/验收，不要暴露到公网。
+- 本地 PostgreSQL 映射到 `127.0.0.1:${POSTGRES_PORT:-5432}`，可用 `localhost:5432`、库 `lightstar`、用户 `lightstar_app` 连接（密码见 `deploy/.env.local` 中的 `POSTGRES_PASSWORD`）。
+- 本地 Redis 映射到 `127.0.0.1:${REDIS_PORT:-6379}`，可用 `localhost:6379` 连接（密码见 `deploy/.env.local` 中的 `REDIS_PASSWORD`）。
+- 停止：`docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml down`
+- 彻底清空本地数据：在上述命令末尾加 `-v`（会删除 PostgreSQL、Redis 与 Caddy 数据卷）。
+
 ## 日常更新 / 回滚
 
 ```bash
