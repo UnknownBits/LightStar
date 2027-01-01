@@ -131,6 +131,19 @@ function recordButtonClick() {
   buttonClicks.value += 1
 }
 
+const buttonLoading = ref(false)
+function startButtonLoading() {
+  if (buttonLoading.value) return
+  buttonLoading.value = true
+  setTimeout(() => {
+    buttonLoading.value = false
+  }, 1800)
+}
+
+const buttonVariants = ['solid', 'outlined', 'dashed', 'filled', 'text', 'link'] as const
+const buttonColorRows = ['primary', 'danger', 'default'] as const
+const buttonPresetColors = ['blue', 'purple', 'cyan', 'green', 'pink', 'orange', 'gold', 'red'] as const
+
 const alertInstanceKey = ref(0)
 const alertVisible = ref(true)
 const alertEvent = ref('尚未关闭')
@@ -591,8 +604,8 @@ function handleRefresh(key: OverviewEventKey) {
               <div class="variant-demo variant-demo--plain">
                 <PageHeader title="帖子管理" description="审核帖子与评论，支持置顶、精华、锁定与隐藏。">
                   <template #actions>
-                    <UButton size="small" outline>次要操作</UButton>
-                    <UButton size="small">主要操作</UButton>
+                    <UButton outline>次要操作</UButton>
+                    <UButton>主要操作</UButton>
                   </template>
                 </PageHeader>
               </div>
@@ -635,7 +648,7 @@ function handleRefresh(key: OverviewEventKey) {
                 <UAlert variant="error">
                   错误（error）：演示带操作按钮的错误提示。
                   <template #action>
-                    <UButton size="small" outline @click="recordButtonClick">重试</UButton>
+                    <UButton outline @click="recordButtonClick">重新尝试</UButton>
                   </template>
                 </UAlert>
               </div>
@@ -687,7 +700,7 @@ function handleRefresh(key: OverviewEventKey) {
                   <span aria-hidden="true">★</span>
                 </template>
                 <template #action>
-                  <UButton size="small" outline @click="recordButtonClick">知道了</UButton>
+                  <UButton outline @click="recordButtonClick">知道了</UButton>
                 </template>
                 <template #closeIcon>
                   <span aria-hidden="true">✕</span>
@@ -710,7 +723,7 @@ function handleRefresh(key: OverviewEventKey) {
                   @after-close="onAlertAfterClose"
                 />
                 <div class="variant-demo">
-                  <UButton size="small" outline :disabled="alertVisible" @click="reopenAlert">
+                  <UButton outline :disabled="alertVisible" @click="reopenAlert">
                     重新显示
                   </UButton>
                   <span class="variant-label">{{ alertEvent }}</span>
@@ -805,60 +818,139 @@ function handleRefresh(key: OverviewEventKey) {
           id="example-u-button"
           title="UButton"
           path="components/ui/UButton.vue"
-          description="5 种 type、3 种 size、outline、disabled、block 与 nativeType 原生按钮类型。"
+          description="对齐 Ant Design Button：type 语法糖与 color × variant 变体矩阵、shape / size、icon / iconPlacement、loading（含 delay 与自定义图标）、danger / ghost / disabled、href / target、htmlType、block、autoInsertSpace；保留 outline / nativeType / 语义色等旧属性兼容。"
         >
           <div class="variant-stack">
             <div class="variant-row">
-              <span class="variant-label">type（primary / info / success / warning / danger）</span>
+              <span class="variant-label">type 语法糖（primary / default / dashed / text / link）</span>
               <div class="variant-demo">
-                <UButton v-for="type in buttonTypes" :key="type" :type="type" size="small">
+                <UButton type="primary">Primary</UButton>
+                <UButton type="default">Default</UButton>
+                <UButton type="dashed">Dashed</UButton>
+                <UButton type="text">Text</UButton>
+                <UButton type="link">Link</UButton>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">兼容旧语义 type（info / success / warning / danger）与 outline</span>
+              <div class="variant-demo">
+                <UButton v-for="type in buttonTypes" :key="type" :type="type">
                   {{ type }}
                 </UButton>
-              </div>
-            </div>
-            <div class="variant-row">
-              <span class="variant-label">size（small / medium / large）</span>
-              <div class="variant-demo">
-                <UButton size="small">small</UButton>
-                <UButton size="medium">medium</UButton>
-                <UButton size="large">large</UButton>
-              </div>
-            </div>
-            <div class="variant-row">
-              <span class="variant-label">outline</span>
-              <div class="variant-demo">
                 <UButton
                   v-for="type in buttonTypes"
-                  :key="type"
+                  :key="`${type}-outline`"
                   :type="type"
-                  size="small"
                   outline
                 >
                   {{ type }}
                 </UButton>
               </div>
             </div>
+
             <div class="variant-row">
-              <span class="variant-label">disabled / 交互</span>
+              <span class="variant-label">color × variant（color / variant 优先于 type）</span>
+              <div class="variant-stack">
+                <div v-for="color in buttonColorRows" :key="color" class="variant-demo">
+                  <UButton
+                    v-for="variant in buttonVariants"
+                    :key="`${color}-${variant}`"
+                    :color="color"
+                    :variant="variant"
+                  >
+                    {{ color }} / {{ variant }}
+                  </UButton>
+                </div>
+                <div class="variant-demo">
+                  <UButton
+                    v-for="color in buttonPresetColors"
+                    :key="color"
+                    :color="color"
+                    variant="filled"
+                  >
+                    {{ color }}
+                  </UButton>
+                </div>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">shape（default / round / circle）与 icon / iconPlacement</span>
               <div class="variant-demo">
-                <UButton size="small" disabled>禁用</UButton>
-                <UButton size="small" type="danger" outline disabled>禁用 outline</UButton>
-                <UButton size="small" @click="recordButtonClick">
-                  点击次数：{{ buttonClicks }}
+                <UButton shape="round" type="primary">Round</UButton>
+                <UButton shape="circle" type="primary" icon="🔍" />
+                <UButton shape="circle" type="dashed" icon="＋" />
+                <UButton type="primary" icon="🔍">搜索</UButton>
+                <UButton icon="🔍" icon-placement="end">搜索</UButton>
+                <UButton type="text">
+                  <template #icon>★</template>
+                  插槽图标
                 </UButton>
               </div>
             </div>
+
             <div class="variant-row">
-              <span class="variant-label">block / nativeType</span>
+              <span class="variant-label">size（small 24px / medium 32px / large 40px）</span>
+              <div class="variant-demo">
+                <UButton size="small">small</UButton>
+                <UButton size="medium">medium</UButton>
+                <UButton size="large">large</UButton>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">loading（boolean / delay / 自定义图标 / 点击加载）</span>
+              <div class="variant-demo">
+                <UButton type="primary" loading>加载中</UButton>
+                <UButton type="primary" :loading="{ delay: 400 }">延迟显示</UButton>
+                <UButton type="primary" :loading="{ icon: '⏳' }">自定义图标</UButton>
+                <UButton type="primary" :loading="buttonLoading" @click="startButtonLoading">
+                  点击触发加载
+                </UButton>
+                <UButton shape="circle" type="primary" loading />
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">danger / ghost / disabled / autoInsertSpace</span>
+              <div class="variant-stack">
+                <div class="variant-demo">
+                  <UButton type="primary" danger>Primary Danger</UButton>
+                  <UButton type="dashed" danger>Dashed Danger</UButton>
+                  <UButton type="link" danger>Link Danger</UButton>
+                  <UButton disabled>禁用</UButton>
+                  <UButton type="danger" outline disabled>禁用 outline</UButton>
+                  <UButton @click="recordButtonClick">点击次数：{{ buttonClicks }}</UButton>
+                </div>
+                <div class="variant-demo" style="padding: 12px; border-radius: 10px; background: #243447;">
+                  <UButton ghost>Ghost</UButton>
+                  <UButton type="primary" ghost>Ghost Primary</UButton>
+                  <UButton type="danger" ghost>Ghost Danger</UButton>
+                  <UButton ghost disabled>Ghost Disabled</UButton>
+                </div>
+                <div class="variant-demo">
+                  <UButton type="primary">确定</UButton>
+                  <UButton type="primary" :auto-insert-space="false">确定（关闭空格）</UButton>
+                </div>
+              </div>
+            </div>
+
+            <div class="variant-row">
+              <span class="variant-label">block / href / htmlType</span>
               <div class="variant-demo variant-demo--stack">
-                <UButton size="small" block @click="recordButtonClick">block 占满整行</UButton>
+                <UButton block @click="recordButtonClick">block 占满整行</UButton>
                 <div class="demo-row">
-                  <UButton size="small" outline native-type="button" @click="recordButtonClick">
+                  <UButton outline html-type="button" @click="recordButtonClick">
+                    htmlType=button
+                  </UButton>
+                  <UButton outline html-type="submit" @click="recordButtonClick">
+                    htmlType=submit
+                  </UButton>
+                  <UButton outline native-type="button" @click="recordButtonClick">
                     nativeType=button
                   </UButton>
-                  <UButton size="small" outline native-type="submit" @click="recordButtonClick">
-                    nativeType=submit
-                  </UButton>
+                  <UButton type="link" href="/posts" target="_self">链接按钮（href）</UButton>
                 </div>
               </div>
             </div>
@@ -923,7 +1015,7 @@ function handleRefresh(key: OverviewEventKey) {
         >
           <div class="variant-stack">
             <div class="variant-demo">
-              <UButton size="small" @click="openDrawer">打开编辑抽屉</UButton>
+              <UButton @click="openDrawer">打开编辑抽屉</UButton>
               <span class="demo-note">
                 状态：{{ drawerOpen ? '已打开' : '已关闭' }} · 累计关闭 {{ drawerCloseCount }} 次
               </span>
@@ -946,8 +1038,8 @@ function handleRefresh(key: OverviewEventKey) {
                 />
               </UField>
               <template #footer>
-                <UButton size="small" @click="closeDrawer">保存并关闭</UButton>
-                <UButton size="small" outline @click="closeDrawer">取消</UButton>
+                <UButton @click="closeDrawer">保存并关闭</UButton>
+                <UButton outline @click="closeDrawer">取消</UButton>
               </template>
             </UDrawer>
           </div>
@@ -973,7 +1065,7 @@ function handleRefresh(key: OverviewEventKey) {
               <UEmptyState>
                 自定义空状态正文，可通过默认插槽覆盖 description。
                 <template #action>
-                  <UButton size="small" outline @click="recordButtonClick">新建内容</UButton>
+                  <UButton outline @click="recordButtonClick">新建内容</UButton>
                 </template>
               </UEmptyState>
             </div>
@@ -1133,10 +1225,10 @@ function handleRefresh(key: OverviewEventKey) {
         >
           <div class="variant-stack">
             <div class="variant-demo">
-              <UButton size="small" type="danger" outline @click="openConfirmModal">
+              <UButton type="danger" outline @click="openConfirmModal">
                 确认弹窗（small / alertdialog）
               </UButton>
-              <UButton size="small" outline @click="openContentModal">
+              <UButton outline @click="openContentModal">
                 内容弹窗（medium / dialog）
               </UButton>
             </div>
@@ -1153,8 +1245,8 @@ function handleRefresh(key: OverviewEventKey) {
           >
             <p>这里可以放置确认弹窗的正文说明。</p>
             <template #footer>
-              <UButton size="small" outline @click="cancelConfirmModal">取消</UButton>
-              <UButton size="small" type="danger" @click="acceptConfirmModal">确认</UButton>
+              <UButton outline @click="cancelConfirmModal">取消</UButton>
+              <UButton type="danger" @click="acceptConfirmModal">确认</UButton>
             </template>
           </UModal>
           <UModal
@@ -1172,8 +1264,8 @@ function handleRefresh(key: OverviewEventKey) {
               />
             </UField>
             <template #footer>
-              <UButton size="small" outline @click="closeContentModal">取消</UButton>
-              <UButton size="small" @click="saveContentModal">保存</UButton>
+              <UButton outline @click="closeContentModal">取消</UButton>
+              <UButton @click="saveContentModal">保存</UButton>
             </template>
           </UModal>
         </ExampleBlock>
