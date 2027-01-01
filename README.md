@@ -1,88 +1,199 @@
 # LightStar 社区
 
-## 文档
+[![Docker 生产镜像](https://github.com/UnknownBits/LightStar/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/UnknownBits/LightStar/actions/workflows/docker-publish.yml)
 
-- [架构说明](docs/architecture.md)：目录分层、请求生命周期、数据表
-- [认证与授权](docs/auth-bff.md)：会话、邮箱验证、通行密钥、RBAC
-- [WebAuthn 实现与安全审计](docs/webauthn.md)：算法兼容矩阵、attestation 策略、`webauthn-rs` 迁移评估
-- [帖子系统](docs/posts.md)：板块、帖子、评论、版主管理、内容安全与限流
-- [下一步路线](docs/roadmap.md)：上线阻塞、安全加固、功能计划
+LightStar 社区是面向 LightStar Server 的社区站点，采用前后端一体的仓库结构：前端为 Vue 3 + TypeScript + Vite，后端为 Rust + Axum + PostgreSQL，并可通过 Docker + Caddy 部署到生产环境。
 
-## 本地开发
+## 功能特性
 
-### 后端（Rust / Axum）
+- **账户与登录**：邮箱注册与验证码校验、密码登录、HttpOnly Cookie 会话、登录失败限流、登录设备管理、个人资料维护与账户注销。
+- **通行密钥（WebAuthn）**：支持 ES256 / RS256 / EdDSA（Ed25519）与条件登录 UI；可在账户页添加或删除通行密钥，已接入登录失败限流与安全审计。
+- **社区内容**：板块、Markdown 帖子与扁平评论；支持置顶、精华、评论锁、隐藏、恢复与删除等版主操作；游客可浏览，Markdown 由服务端渲染并清洗。
+- **权限与后台**：四级角色（`user` / `moderator` / `admin` / `super`）与权限目录，支持个人 allow / deny 覆盖；控制台提供概览仪表盘、用户与权限管理、邮件设置、帖子与板块管理、审计日志查询。
+- **邮件服务**：支持 SMTP 与通用 HTTP API（可对接 Resend、DirectMail、腾讯云 SES 等服务），可在控制台配置并发送测试邮件；邮箱密码 / API Key 使用 `MAIL_SETTINGS_KEY` 加密保存。
+- **存储与运维**：PostgreSQL 启动时自动迁移；Redis 可选，用于会话、WebAuthn 挑战与限流计数共享；支持优雅退出、Docker 多架构生产镜像与本地完整 Docker 栈。
+- **统一 UI 组件**：`front/src/components/ui/` 提供 `U*` 通用组件（按钮、表单、弹窗、抽屉、表格、图表等）；开发模式下的 `/example` 页面展示组件用法，生产构建不包含该页面。
 
-```bash
-cd server
-cp .env.example .env      # 填写 DATABASE_URL（PostgreSQL 连接串）
-cargo run                 # http://127.0.0.1:8080/api/health
+## 技术栈
+
+| 层 | 技术 |
+| --- | --- |
+| 前端 | Vue 3、TypeScript、Vite 7、Pinia、Vue Router、ECharts |
+| 后端 | Rust、Axum 0.8、Tokio、sqlx 0.9、Argon2、自研 WebAuthn 校验 |
+| 存储 | PostgreSQL（业务数据与审计日志）；Redis（可选，会话 / WebAuthn 挑战 / 限流） |
+| 邮件 | SMTP（`lettre`）或 HTTP API，密钥加密存库 |
+| 部署 | Docker 多阶段构建、Docker Compose、Caddy 自动 HTTPS、GitHub Actions + GHCR |
+
+## 项目结构
+
+```text
+.
+├── front/          Vue 3 前端（页面、组件、状态、路由）
+├── server/         Rust / Axum 后端（API、repo 层、迁移、测试）
+├── deploy/         生产与本地 Docker Compose、Caddy 配置及部署说明
+├── docs/           架构、认证、WebAuthn、帖子系统与路线图文档
+├── Dockerfile      生产镜像构建
+└── .github/        GHCR 多架构镜像发布工作流
 ```
 
-用户、通行密钥与笔记都保存在 PostgreSQL 中，后端通过 `sqlx` 直连，启动时自动执行 `server/migrations/` 下的迁移。连接串只保存在服务端的 `server/.env`（已被 `.gitignore` 排除），前端不接触任何数据库信息。
+## 快速开始
 
-用户 ID 使用原生 `UUID`，邮箱以小写形式存储（数据库有 `CHECK (email = lower(email))` 约束和 `lower(email)` 唯一索引兜底，应用层的注册 / 登录 / 改邮箱也会统一转小写）。
+### 方式一：Docker 本地完整栈（一键体验）
 
-建库示例（在目标 PostgreSQL 中执行，密码自行替换）：
-
-```sql
-CREATE ROLE lightstar_app LOGIN PASSWORD 'change-me';
-CREATE DATABASE lightstar OWNER lightstar_app;
-```
-
-对应的 `DATABASE_URL` 形如 `postgres://lightstar_app:change-me@127.0.0.1:5432/lightstar?sslmode=disable`；生产环境请按实际开启 TLS（如 `sslmode=require`）。
-
-### 前端（Vue 3 / Vite）
+在仓库根目录执行：
 
 ```bash
-cd front
-npm install
-npm run dev               # http://localhost:5173
+cp deploy/.env.local.example deploy/.env.local
+# 编辑 deploy/.env.local，填写 POSTGRES_PASSWORD、REDIS_PASSWORD、MAIL_SETTINGS_KEY 等
+
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml up -d --build
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml ps
 ```
 
-Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`。登录、注册与通行密钥（WebAuthn）均通过 `/api/*` 调用后端。
-
-### Redis（会话、WebAuthn 挑战、登录限流与内容限流存储，建议）
-
-默认会话、WebAuthn 挑战、登录失败计数与帖子/评论写入限流计数都保存在后端进程内存中，单实例可用，但重启会清空登录态、进行中的登录流程与限流计数。配置 Redis 后，它们都可跨实例共享：会话重启不掉线，多实例部署也不需要粘性会话。
-
-在 `server/.env` 中加入：
+启动后访问 `http://localhost:8080`。首次启动会创建 `SUPER_EMAIL` 对应的 `super` 账户，初始密码只打印一次到应用日志：
 
 ```bash
-REDIS_URL=redis://127.0.0.1:6379
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml logs app
 ```
 
-Windows 本地可用 Memurai 或 Redis for Windows，默认端口 6379；生产环境支持 `rediss://` 与密码，例如 `rediss://:password@host:6379`。Redis 需 6.2+（WebAuthn 挑战使用 `GETDEL` 一次性消费）。留空则回退到内存存储，启动日志会明确提示。Redis 连接失败时服务会拒绝启动，避免误以为多实例共享已生效。
-
-运行 Redis 集成测试（使用独立测试库更稳妥）：
+忘记密码可执行：
 
 ```bash
+docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml exec app lightstar-server reset-password
+```
+
+该模式包含 `Caddy → app → PostgreSQL + Redis`，使用 HTTP 与 `COOKIE_SECURE=false`，仅适合本机开发 / 验收，不要暴露到公网。PostgreSQL 与 Redis 仅映射到 `127.0.0.1`（默认 `5432` / `6379`，可通过 `POSTGRES_PORT` / `REDIS_PORT` 调整），更多说明见 [`deploy/README.md`](deploy/README.md)。
+
+### 方式二：本地开发模式
+
+前置要求：Rust stable、Node.js 22+、PostgreSQL；Redis 6.2+ 为可选项。
+
+1. 创建数据库：
+
+   ```sql
+   CREATE ROLE lightstar_app LOGIN PASSWORD 'change-me';
+   CREATE DATABASE lightstar OWNER lightstar_app;
+   ```
+
+2. 启动后端：
+
+   ```bash
+   cd server
+   cp .env.example .env
+   # 编辑 .env：至少填写 DATABASE_URL，并按需配置 RP_ID、RP_ORIGIN、SUPER_EMAIL 等
+   cargo run
+   ```
+
+   服务默认监听 `http://127.0.0.1:8080`，可通过 `GET /api/health` 检查。启动时会自动执行 `server/migrations/` 下的迁移；未配置邮件服务时，邮箱验证码会写入服务端日志。
+
+3. 启动前端：
+
+   ```bash
+   cd front
+   npm install
+   npm run dev
+   ```
+
+   访问 `http://localhost:5173`。Vite 已将 `/api` 代理到 `http://127.0.0.1:8080`；开发模式额外注册 `/example` 组件示例页。
+
+4. 可选：启用 Redis。在 `server/.env` 中设置：
+
+   ```bash
+   REDIS_URL=redis://127.0.0.1:6379
+   ```
+
+   未配置 Redis 时会话、WebAuthn 挑战、登录限流和内容写入限流保存在进程内存中，适合单实例开发，重启会清空登录态与计数；生产或多实例部署建议配置 Redis。Redis 连接失败时服务会拒绝启动。使用密码或 TLS 时写法如 `rediss://:password@host:6379`。
+
+## 配置说明
+
+常用后端环境变量（完整模板见 [`server/.env.example`](server/.env.example)）：
+
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | 必填，PostgreSQL 连接串；生产环境建议启用 TLS |
+| `HOST` / `PORT` | 监听地址与端口，默认 `127.0.0.1:8080` |
+| `DIST_DIR` | 前端生产构建目录，默认 `../front/dist` |
+| `RP_ID` / `RP_ORIGIN` | WebAuthn 的 RP ID 与页面来源，必须与实际访问域名一致 |
+| `RP_NAME` / `EXTRA_ORIGINS` | 通行密钥展示名称与额外允许的页面来源（逗号分隔） |
+| `COOKIE_SECURE` | 生产 HTTPS 部署必须设为 `true` |
+| `REDIS_URL` | 可选，会话 / 挑战 / 限流共享存储 |
+| `SUPER_EMAIL` | 系统尚无 `super` 账户时，首次启动创建根账户使用的邮箱 |
+| `MAIL_SETTINGS_KEY` | 32 字节 base64 密钥，用于加密控制台中保存的邮箱密码 / API Key；可用 `openssl rand -base64 32` 生成 |
+
+其他模板：本地 Docker 使用 [`deploy/.env.local.example`](deploy/.env.local.example)，生产 Compose 使用 [`deploy/.env.example`](deploy/.env.example)。
+
+## 部署
+
+### 生产部署
+
+生产环境推荐使用 Docker Compose + Caddy：
+
+```bash
+cd deploy
+cp .env.example .env
+# 编辑 .env：填写 DOMAIN、DATABASE_URL、REDIS_URL、RP_ID / RP_ORIGIN 等
+docker compose pull
+docker compose up -d
+```
+
+完整步骤、`with-redis` 配置档、镜像登录与回滚方式见 [`deploy/README.md`](deploy/README.md)。手动部署与 Docker 部署指南也发布在 GitHub Wiki：
+
+- [Wiki 首页](https://github.com/UnknownBits/LightStar/wiki)
+- [手动部署指南](https://github.com/UnknownBits/LightStar/wiki/Manual-Deployment)
+- [Docker 部署指南](https://github.com/UnknownBits/LightStar/wiki/Docker-Deployment)
+
+日常开发在 `develop` 分支进行；推送到 `master` 会触发 `.github/workflows/docker-publish.yml` 的质量检查，并构建 `amd64` / `arm64` 多架构镜像 `ghcr.io/unknownbits/lightstar:latest`（同时提供 `sha-<短提交>` 标签）。
+
+生产环境请确认：
+
+- WebAuthn 依赖安全上下文，生产必须使用 HTTPS，且 `RP_ID`、`RP_ORIGIN` 与实际域名严格匹配；`COOKIE_SECURE=true`。
+- 为 PostgreSQL、Redis 使用强随机密码；`.env`、`.env.local` 已被忽略，切勿提交或泄露。
+- 保存首次启动打印的初始 `super` 账户密码并立即修改；修改 `MAIL_SETTINGS_KEY` 会导致已加密保存的邮件密钥无法解密。
+- 生产 `app` 容器不直接暴露端口，只通过 Caddy 访问；不要删除 Caddy 数据卷，否则会重新签发证书。
+
+## 测试与构建
+
+```bash
+# 后端（在 server/ 目录）
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+
+# 前端（在 front/ 目录）
+npm run type-check
+npm run build
+```
+
+前端目前暂无单元测试文件；后续添加用例后可执行 `npm run test:unit -- --run`。
+
+后端部分集成测试需要显式指定测试环境；未设置时相关用例会自动跳过：
+
+```bash
+# PostgreSQL 集成测试（会创建临时用户并在结束时清理）
+LIGHTSTAR_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/lightstar cargo test
+
+# Redis 集成测试
 LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 ```
 
-### WebAuthn
+## 文档
 
-- 本地 `localhost` 属于安全上下文，可直接调起指纹 / 面容 / PIN；生产环境必须使用 HTTPS。
-- `RP_ID`、`RP_ORIGIN`、`EXTRA_ORIGINS` 在 `server/.env` 中配置，需与实际访问域名一致。
-- 注册后用邮箱登录，进入「账户」页添加通行密钥，之后可在登录页选择「使用通行密钥登录」。
-- 支持 ES256、RS256 与 EdDSA（Ed25519）；注册选项会同时公布三种算法，Ed25519 使用 `verify_strict` 验签。
-- 仅接受 `attestation = none`（`fmt = none` 且 `attStmt` 为空），不校验证书链或 FIDO MDS，`aaguid` 只作信息记录。
-- 挑战 5 分钟内有效且只能消费一次；未配置 Redis 时存单实例内存，配置后自动跨实例共享。
-- 登录 `begin` 统一返回发现式选项（不按邮箱查询或泄露该账户的凭证列表）；断言必须携带与凭证所属用户一致的 `userHandle`。注册阶段会完整校验 COSE 公钥结构并拒绝空凭证 ID；`clientDataJSON.crossOrigin=true` 或非法 `topOrigin` 一律拒绝。
-- 通行密钥登录失败接入 `LoginLimiter`（IP + 用户维度），连续失败返回 429 与 `Retry-After`；成功只清账户维度，保留 IP 维度。
-- 服务端强制校验认证器数据中的 UV 标志：认证器必须支持 PIN、指纹或面容等用户验证。
-- 算法兼容矩阵、校验流程、安全审计结论与 `webauthn-rs 0.6.3` 迁移评估见 [`docs/webauthn.md`](docs/webauthn.md)。
+| 文档 | 内容 |
+| --- | --- |
+| [架构说明](docs/architecture.md) | 目录分层、请求生命周期、数据表与模块边界 |
+| [认证与授权](docs/auth-bff.md) | 会话、邮箱验证、通行密钥、RBAC 与审计 |
+| [WebAuthn 实现与安全审计](docs/webauthn.md) | 算法兼容矩阵、校验流程、attestation 策略与迁移评估 |
+| [帖子系统](docs/posts.md) | 板块、帖子、评论、版主管理、内容安全与限流 |
+| [下一步路线](docs/roadmap.md) | 上线阻塞、安全加固与后续功能计划 |
+| [部署说明](deploy/README.md) | 生产 Docker Compose / Caddy 与本地 Docker 栈 |
 
-### 通行密钥存储与审计
+---
 
-- `user_passkeys.public_key` 保存 COSE_Key 原始字节（`BYTEA`），算法单独存 `alg` 列（`-7` = ES256、`-257` = RS256、`-8` = EdDSA/Ed25519）。验签时会比对两处算法，不一致直接失败，避免数据错位导致验签用错算法。
-- `aaguid`、`backup_eligible`、`backup_state` 记录认证器型号与备份状态；`backup_state` 在每次登录时刷新，反映凭证是否已被同步到云端。
-- 安全事件写入 `audit_logs`（`actor_id` / `event` / `target_id` / `detail`）。目前覆盖 `passkey_registered`、`passkey_deleted`、`passkey_counter_regression`、RBAC 授权变更、`email_verified`、`email_changed`，以及由数据库触发器记录的 `account_status_changed`（含直接 SQL 修改，此时 `actor_id` 为空、`detail.source` 为 `database`）。
-- 审计是旁路能力：写入失败只记录错误日志，不会回滚已经成功的业务操作；状态变更触发器内部也会吞掉审计异常并发出 `WARNING`。
-
-运行 PostgreSQL 集成测试（会创建临时用户并在结束时删除，需显式指定库地址）：
-
-```bash
-LIGHTSTAR_TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/lightstar cargo test
-```
-
-帖子系统测试会临时创建用户、帖子与板块并在结束时清理；未设置 `LIGHTSTAR_TEST_DATABASE_URL` 时自动跳过真实数据库测试。帖子相关的权限、状态机、接口与内容安全说明见 [`docs/posts.md`](docs/posts.md)。
+<p align="center">
+  <a href="https://www.jetbrains.com/webstorm/">
+    <img src="https://resources.jetbrains.com.cn/storage/products/company/brand/logos/WebStorm.png" alt="WebStorm" width="220" />
+  </a>
+</p>
+<p align="center">
+  本项目使用 <a href="https://www.jetbrains.com/webstorm/">JetBrains WebStorm</a> 开发。
+</p>
