@@ -16,6 +16,7 @@ import ULoading from '@/components/ui/ULoading.vue'
 import USegmented from '@/components/ui/USegmented.vue'
 import USelect from '@/components/ui/USelect.vue'
 import UTable from '@/components/ui/UTable.vue'
+import SiteFooter from '@/components/layout/SiteFooter.vue'
 import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
 import ConsoleOverview from '@/components/console/ConsoleOverview.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
@@ -413,8 +414,6 @@ onMounted(() => {
                 <small>账户</small>
               </div>
             </div>
-            <ULink to="/account">我的账户</ULink>
-            <ULink to="/">返回首页</ULink>
           </template>
           <UAvatar
             v-else
@@ -426,11 +425,12 @@ onMounted(() => {
         </div>
       </aside>
 
-      <main class="console-main">
-        <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle">
+      <div class="console-column">
+        <main class="console-main">
+          <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle">
           <template #actions>
             <div class="console__actions">
-              <UButton size="small" outline @click="sidebarCollapsed = !sidebarCollapsed">
+              <UButton outline @click="sidebarCollapsed = !sidebarCollapsed">
                 {{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}
               </UButton>
               <ULink to="/account">我的账户 →</ULink>
@@ -530,11 +530,14 @@ onMounted(() => {
           </Card>
         </template>
 
-        <MailPanel v-else-if="activeView === 'mail'" />
-        <PostModerationPanel v-else-if="activeView === 'post-moderation'" />
-        <PostCategoryPanel v-else-if="activeView === 'post-categories'" />
-        <AuditLogPanel v-else-if="activeView === 'audit-logs'" />
-      </main>
+          <MailPanel v-else-if="activeView === 'mail'" />
+          <PostModerationPanel v-else-if="activeView === 'post-moderation'" />
+          <PostCategoryPanel v-else-if="activeView === 'post-categories'" />
+          <AuditLogPanel v-else-if="activeView === 'audit-logs'" />
+        </main>
+
+        <SiteFooter />
+      </div>
     </div>
 
     <UDrawer
@@ -653,14 +656,20 @@ onMounted(() => {
 
 <style scoped>
 .console-root { width: 100%; }
-.console-shell { display: flex; align-items: stretch; }
+.console-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: calc(100vh - var(--bar-height));
+  min-height: calc(100dvh - var(--bar-height));
+}
 
 .sidebar {
   position: sticky;
-  top: 64px;
+  top: var(--bar-height);
   flex: 0 0 240px;
   width: 240px;
-  height: calc(100vh - 64px);
+  height: calc(100vh - var(--bar-height));
+  height: calc(100dvh - var(--bar-height));
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
@@ -669,7 +678,7 @@ onMounted(() => {
   overflow-y: auto;
   transition: width 0.2s ease, flex-basis 0.2s ease;
 }
-.console-shell.is-collapsed .sidebar { flex-basis: 72px; width: 72px; }
+.console-shell.is-collapsed .sidebar { flex-basis: 64px; width: 64px; }
 
 .sidebar__nav { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
 .sidebar__group-title {
@@ -697,6 +706,7 @@ onMounted(() => {
 .sidebar__item svg { width: 18px; height: 18px; flex: 0 0 18px; }
 .sidebar__item:hover { background: var(--accent-10); color: var(--accent); }
 .sidebar__item.active { background: var(--accent-10); color: var(--accent); font-weight: 600; }
+.console-shell.is-collapsed .sidebar__item { justify-content: center; padding-inline: 0; }
 .sidebar__label { white-space: nowrap; }
 
 .sidebar__footer {
@@ -713,14 +723,12 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-bottom: 10px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border);
 }
 .sidebar__profile strong { display: block; color: var(--text); font-size: 13px; }
 .sidebar__profile small { display: block; color: var(--text-muted); font-size: 11px; }
 
-.console-main { flex: 1; min-width: 0; padding: 24px 28px 40px; }
+.console-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.console-main { flex: 1; min-width: 0; padding: 24px 28px 32px; }
 .console__alert { margin-bottom: 12px; }
 .console__actions { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 

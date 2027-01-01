@@ -73,7 +73,12 @@ const routes: RouteRecordRaw[] = [
     path: '/console',
     name: 'console',
     component: () => import('@/views/ConsoleView.vue'),
-    meta: { title: '管理控制台', requiresAuth: true, requiresManager: true },
+    meta: {
+      title: '管理控制台',
+      requiresAuth: true,
+      requiresManager: true,
+      layout: 'console',
+    },
   },
   {
     path: '/admin',

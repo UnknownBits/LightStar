@@ -442,7 +442,7 @@ openProfile()
 .settings__layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; align-items: start; }
 
 .settings__nav {
-  position: sticky; top: 88px;
+  position: sticky; top: calc(var(--bar-height) + 24px);
   display: flex; flex-direction: column; gap: 4px;
   padding: 10px;
   border: 1px solid var(--border);

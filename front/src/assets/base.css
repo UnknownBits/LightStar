@@ -1,6 +1,9 @@
 :root {
   color-scheme: light dark;
 
+  /* 顶部导航实际高度：桌面端 logo 44px + 品牌内边距 + 导航内边距与边框 */
+  --bar-height: 69px;
+
   --blue-aqua: 48, 158, 242;
   --theme-accent-color: var(--blue-aqua);
   --theme-accent-color-100: rgba(var(--theme-accent-color), 1);
@@ -51,6 +54,7 @@
 .none { flex: 1; }
 
 @media screen and (max-width: 768px) {
+  :root { --bar-height: 64px; }
   .hidden-xs { display: none; }
 }
 

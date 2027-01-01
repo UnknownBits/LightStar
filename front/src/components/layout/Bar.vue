@@ -25,7 +25,7 @@ defineProps<{ title: string }>()
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
+  height: var(--bar-height);
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--bar-bg);
