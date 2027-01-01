@@ -68,7 +68,7 @@ watch(uid, () => void load(), { immediate: true })
         {{ isSelf ? '这是你的公开名片，只有你能看到完整统计信息。' : '查看 LightStar 社区成员的资料。' }}
       </template>
       <template #actions>
-        <UButton v-if="isSelf" size="small" outline @click="auth.loadMe()">刷新统计</UButton>
+        <UButton v-if="isSelf" outline @click="auth.loadMe()">刷新统计</UButton>
         <ULink :to="isSelf ? '/posts/mine' : `/posts?author=${uid}`">
           {{ isSelf ? '我的帖子 →' : 'TA 的帖子 →' }}
         </ULink>

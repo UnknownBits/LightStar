@@ -127,10 +127,10 @@ onMounted(() => {
           aria-label="用户或目标 ID"
           autocomplete="off"
         />
-        <UButton size="small" native-type="submit" :disabled="loading">查询</UButton>
-        <UButton size="small" outline :disabled="loading" @click="resetFilters">重置</UButton>
+        <UButton native-type="submit" :disabled="loading">查询</UButton>
+        <UButton outline :disabled="loading" @click="resetFilters">重置</UButton>
       </form>
-      <UButton size="small" outline :disabled="loading" @click="load(true)">刷新</UButton>
+      <UButton outline :disabled="loading" @click="load(true)">刷新</UButton>
     </div>
 
     <UAlert v-if="error" variant="error" class="panel-alert">{{ error }}</UAlert>
@@ -182,7 +182,7 @@ onMounted(() => {
       <div v-if="logs.length" class="table-footer">
         <span>已加载 {{ logs.length }} 条{{ nextCursor ? '，还有更早的记录' : '' }}</span>
         <div v-if="nextCursor" class="table-footer__actions">
-          <UButton size="small" outline :disabled="loadingMore" @click="load(false)">
+          <UButton outline :disabled="loadingMore" @click="load(false)">
             {{ loadingMore ? '加载中…' : '加载更多' }}
           </UButton>
         </div>

@@ -268,7 +268,6 @@ watch(
         >
           <UButton
             v-if="capabilities.can_edit"
-            size="small"
             outline
             @click="router.push(`/posts/${post.id}/edit`)"
           >
@@ -276,7 +275,6 @@ watch(
           </UButton>
           <UButton
             v-if="capabilities.can_delete"
-            size="small"
             type="danger"
             outline
             :disabled="acting"
@@ -291,7 +289,6 @@ watch(
           <div class="moderation-controls">
             <template v-if="post.status !== 'deleted'">
               <UButton
-                size="small"
                 outline
                 :disabled="acting"
                 @click="moderate(post.pinned ? 'unpin' : 'pin')"
@@ -299,7 +296,6 @@ watch(
                 {{ post.pinned ? '取消置顶' : '置顶' }}
               </UButton>
               <UButton
-                size="small"
                 outline
                 :disabled="acting"
                 @click="moderate(post.featured ? 'unfeature' : 'feature')"
@@ -309,7 +305,6 @@ watch(
             </template>
             <UButton
               v-if="post.status === 'published'"
-              size="small"
               outline
               :disabled="acting"
               @click="moderate(post.comments_locked ? 'unlock' : 'lock')"
@@ -326,7 +321,6 @@ watch(
                 aria-label="隐藏说明"
               />
               <UButton
-                size="small"
                 type="warning"
                 outline
                 :disabled="acting"
@@ -337,7 +331,6 @@ watch(
             </template>
             <UButton
               v-if="post.status !== 'published'"
-              size="small"
               type="success"
               :disabled="acting"
               @click="moderate('restore')"
@@ -388,7 +381,6 @@ watch(
               <div v-if="comment.can_delete || comment.can_moderate" class="comment-actions">
                 <UButton
                   v-if="comment.can_moderate"
-                  size="small"
                   outline
                   @click="
                     moderateComment(
@@ -401,7 +393,6 @@ watch(
                 </UButton>
                 <UButton
                   v-if="comment.can_delete"
-                  size="small"
                   type="danger"
                   outline
                   @click="removeComment(comment)"
@@ -425,7 +416,6 @@ watch(
             <div class="comment-form__footer">
               <span>{{ commentText.length }} / 2000</span>
               <UButton
-                size="small"
                 :disabled="commentSubmitting || !commentText.trim()"
                 @click="submitComment"
               >

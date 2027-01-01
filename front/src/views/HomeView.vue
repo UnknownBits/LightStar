@@ -102,7 +102,7 @@ const features = [
           <UAlert v-if="latestError" variant="error">
             <span>{{ latestError }}</span>
             <template #action>
-              <UButton size="small" outline @click="loadLatest">重试</UButton>
+              <UButton outline @click="loadLatest">重试</UButton>
             </template>
           </UAlert>
           <ULoading v-else-if="latestLoading" text="正在加载最新帖子…" />

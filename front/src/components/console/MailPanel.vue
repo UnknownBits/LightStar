@@ -209,7 +209,7 @@ onMounted(() => {
       </template>
 
       <div class="panel-actions">
-        <UButton size="small" :disabled="mailSaving || loading" @click="saveMail">
+        <UButton :disabled="mailSaving || loading" @click="saveMail">
           {{ mailSaving ? '保存中…' : '保存设置' }}
         </UButton>
       </div>
@@ -217,7 +217,7 @@ onMounted(() => {
       <UDivider text="发送测试邮件" />
       <div class="inline-field">
         <UInput v-model="testTo" type="email" placeholder="测试收件邮箱" />
-        <UButton size="small" outline :disabled="testSending || !testTo.trim()" @click="sendTest">
+        <UButton outline :disabled="testSending || !testTo.trim()" @click="sendTest">
           {{ testSending ? '发送中…' : '发送测试邮件' }}
         </UButton>
       </div>

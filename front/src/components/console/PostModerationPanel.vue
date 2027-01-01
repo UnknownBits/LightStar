@@ -199,8 +199,8 @@ onMounted(() => {
           placeholder="作者用户 ID（可选）"
           aria-label="作者用户 ID"
         />
-        <UButton size="small" native-type="submit" :disabled="loading">筛选</UButton>
-        <UButton size="small" outline :disabled="loading" @click="resetFilters">
+        <UButton native-type="submit" :disabled="loading">筛选</UButton>
+        <UButton outline :disabled="loading" @click="resetFilters">
           重置
         </UButton>
       </form>
@@ -336,7 +336,7 @@ onMounted(() => {
       <div v-if="posts.length" class="table-footer">
         <span>已显示 {{ posts.length }} 篇{{ nextCursor ? '，还有更多' : '' }}</span>
         <div v-if="nextCursor" class="table-footer__actions">
-          <UButton size="small" outline :disabled="loadingMore" @click="load(false)">
+          <UButton outline :disabled="loadingMore" @click="load(false)">
             {{ loadingMore ? '加载中…' : '加载更多' }}
           </UButton>
         </div>

@@ -121,7 +121,7 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
       <UDivider text="其他登录方式" class="auth__divider" />
 
       <div class="third-party__grid">
-        <UButton outline size="small" block :disabled="loading" @click="chooseThirdParty('微软')">
+        <UButton outline block :disabled="loading" @click="chooseThirdParty('微软')">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <rect x="1" y="1" width="6" height="6" fill="#f25022"/>
             <rect x="9" y="1" width="6" height="6" fill="#7fba00"/>
@@ -130,13 +130,13 @@ onUnmounted(() => auth.cancelPasskeyAutofill())
           </svg>
           微软
         </UButton>
-        <UButton outline size="small" block :disabled="loading" @click="chooseThirdParty('谷歌')">
+        <UButton outline block :disabled="loading" @click="chooseThirdParty('谷歌')">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <text x="8" y="12" text-anchor="middle" font-size="13" font-weight="700" fill="#4285f4">G</text>
           </svg>
           谷歌
         </UButton>
-        <UButton outline size="small" block :disabled="loading" @click="chooseThirdParty('微信')">
+        <UButton outline block :disabled="loading" @click="chooseThirdParty('微信')">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="#09bb07" stroke-width="1.5" aria-hidden="true">
             <path d="M6.2 2.2c-2.9 0-5.2 1.8-5.2 4.1 0 1.3.8 2.5 2 3.2l-.5 1.6 1.9-.9c.6.1 1.2.2 1.8.2h.5"/>
             <path d="M15 10c0-1.9-1.9-3.4-4.3-3.4S6.4 8.1 6.4 10s1.9 3.4 4.3 3.4c.6 0 1.2-.1 1.7-.2l1.7.8-.4-1.4c.8-.6 1.3-1.5 1.3-2.6Z"/>

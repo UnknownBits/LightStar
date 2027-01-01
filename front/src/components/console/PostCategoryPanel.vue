@@ -263,7 +263,7 @@ onMounted(() => {
           />
         </UField>
         <div class="form-grid__actions">
-          <UButton size="small" native-type="submit" :disabled="creating || loading">
+          <UButton native-type="submit" :disabled="creating || loading">
             {{ creating ? '创建中…' : '创建板块' }}
           </UButton>
         </div>
@@ -334,10 +334,10 @@ onMounted(() => {
             />
           </UField>
           <div class="form-grid__actions">
-            <UButton size="small" native-type="submit" :disabled="savingEdit">
+            <UButton native-type="submit" :disabled="savingEdit">
               {{ savingEdit ? '保存中…' : '保存修改' }}
             </UButton>
-            <UButton size="small" outline :disabled="savingEdit" @click="cancelEdit">
+            <UButton outline :disabled="savingEdit" @click="cancelEdit">
               取消
             </UButton>
           </div>

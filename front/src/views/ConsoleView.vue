@@ -473,7 +473,7 @@ onMounted(() => {
                     </svg>
                   </template>
                 </UInput>
-                <UButton size="small" outline :disabled="loading" @click="load">刷新</UButton>
+                <UButton outline :disabled="loading" @click="load">刷新</UButton>
               </div>
             </div>
 
@@ -575,7 +575,6 @@ onMounted(() => {
           <div class="drawer-section-head">
             <h3>个人权限覆盖</h3>
             <UButton
-              size="small"
               type="danger"
               outline
               :disabled="!canManageAuthorization || profileSaving || !editOverrides.length"
@@ -593,7 +592,6 @@ onMounted(() => {
               </UBadge>
               <code>{{ item.permission }}</code>
               <UButton
-                size="small"
                 outline
                 :disabled="!canManageAuthorization || profileSaving"
                 @click="removeOverride(item.permission)"
@@ -626,7 +624,6 @@ onMounted(() => {
               <option value="deny">deny</option>
             </USelect>
             <UButton
-              size="small"
               :disabled="!canManageAuthorization || profileSaving || !newPermission"
               @click="addOverride"
             >

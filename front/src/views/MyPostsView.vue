@@ -101,7 +101,7 @@ onMounted(() => {
     >
       <template #actions>
         <ULink to="/posts">全部帖子</ULink>
-        <UButton v-if="canPublish" size="small" @click="router.push('/posts/new')">
+        <UButton v-if="canPublish" @click="router.push('/posts/new')">
           发布新帖
         </UButton>
         <ULink v-else-if="!auth.can('post:create')" to="/account">查看账户权限</ULink>
@@ -116,7 +116,7 @@ onMounted(() => {
     <UAlert v-if="error" variant="error">
       <span>{{ error }}</span>
       <template #action>
-        <UButton size="small" outline @click="loadPosts(true)">重试</UButton>
+        <UButton outline @click="loadPosts(true)">重试</UButton>
       </template>
     </UAlert>
     <UAlert v-if="notice" variant="info">{{ notice }}</UAlert>
@@ -139,7 +139,6 @@ onMounted(() => {
                 编辑
               </ULink>
               <UButton
-                size="small"
                 type="danger"
                 outline
                 :disabled="deletingId === post.id"
@@ -156,7 +155,7 @@ onMounted(() => {
         :description="filter === 'all' ? '你还没有发布过帖子。' : '该状态下没有帖子。'"
       >
         <template #action>
-          <UButton v-if="canPublish" size="small" @click="router.push('/posts/new')">
+          <UButton v-if="canPublish" @click="router.push('/posts/new')">
             发布第一篇帖子
           </UButton>
         </template>

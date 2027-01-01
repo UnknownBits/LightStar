@@ -274,10 +274,10 @@ openProfile()
               :disabled="verifying"
               @keyup.enter="submitVerify"
             />
-            <UButton size="small" :disabled="verifying || verifyCode.length !== 6" @click="submitVerify">
+            <UButton :disabled="verifying || verifyCode.length !== 6" @click="submitVerify">
               {{ verifying ? '验证中…' : '验证' }}
             </UButton>
-            <UButton size="small" outline :disabled="sendingCode || cooldown > 0" @click="sendCode">
+            <UButton outline :disabled="sendingCode || cooldown > 0" @click="sendCode">
               {{ cooldown > 0 ? `${cooldown}s 后重发` : sendingCode ? '发送中…' : '发送验证码' }}
             </UButton>
           </div>
@@ -296,7 +296,7 @@ openProfile()
               <UInput id="profile-email" v-model="profile.email" type="email" />
             </UField>
             <div class="panel-actions">
-              <UButton size="small" :disabled="saving || !profile.name.trim() || !profile.email.trim()" @click="saveProfile">
+              <UButton :disabled="saving || !profile.name.trim() || !profile.email.trim()" @click="saveProfile">
                 {{ saving ? '保存中…' : '保存' }}
               </UButton>
             </div>
@@ -308,7 +308,7 @@ openProfile()
             <div class="danger-box">
               <strong>警告</strong>
               <p>请谨慎操作，此事无法撤销。您的笔记、通行密钥和权限记录将被一并删除。</p>
-              <UButton type="danger" size="small" @click="showDeleteConfirm = true">删除账户</UButton>
+              <UButton type="danger" @click="showDeleteConfirm = true">删除账户</UButton>
             </div>
           </section>
 
@@ -327,8 +327,8 @@ openProfile()
               aria-label="当前密码"
             />
             <template #footer>
-              <UButton size="small" outline @click="showDeleteConfirm = false">取消</UButton>
-              <UButton type="danger" size="small" :disabled="deleting || !deletePassword" @click="deleteAccount">
+              <UButton outline @click="showDeleteConfirm = false">取消</UButton>
+              <UButton type="danger" :disabled="deleting || !deletePassword" @click="deleteAccount">
                 确认删除
               </UButton>
             </template>
@@ -369,7 +369,6 @@ openProfile()
                   v-if="!device.current"
                   type="danger"
                   outline
-                  size="small"
                   :disabled="revokingId === device.id"
                   @click="revokeDevice(device.id)"
                 >
@@ -380,7 +379,7 @@ openProfile()
             <p v-else class="hint">暂无登录设备记录。</p>
 
             <div class="panel-actions">
-              <UButton outline size="small" :disabled="sessionsLoading" @click="loadSessions">
+              <UButton outline :disabled="sessionsLoading" @click="loadSessions">
                 {{ sessionsLoading ? '刷新中…' : '刷新设备列表' }}
               </UButton>
             </div>
@@ -399,14 +398,14 @@ openProfile()
                   <strong>{{ key.label }}</strong>
                   <small>创建于 {{ formatDate(key.created_at) }} · 使用次数 {{ key.sign_count }}</small>
                 </div>
-                <UButton type="danger" outline size="small" :disabled="auth.busy" @click="removePasskey(key.id)">删除</UButton>
+                <UButton type="danger" outline :disabled="auth.busy" @click="removePasskey(key.id)">删除</UButton>
               </li>
             </ul>
             <p v-else class="hint">尚未添加通行密钥。</p>
 
             <div class="panel-actions">
-              <UButton v-if="auth.webAuthnAvailable" size="small" :disabled="auth.busy" @click="addPasskey">添加通行密钥</UButton>
-              <UButton outline size="small" :disabled="auth.busy" @click="logout">退出登录</UButton>
+              <UButton v-if="auth.webAuthnAvailable" :disabled="auth.busy" @click="addPasskey">添加通行密钥</UButton>
+              <UButton outline :disabled="auth.busy" @click="logout">退出登录</UButton>
             </div>
           </section>
         </template>

@@ -103,7 +103,7 @@ onMounted(() => {
     >
       <template #actions>
         <ULink v-if="auth.isAuthenticated" to="/posts/mine">我的帖子</ULink>
-        <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">发布帖子</UButton>
+        <UButton v-if="canPost" @click="router.push('/posts/new')">发布帖子</UButton>
         <ULink v-else-if="!auth.isAuthenticated" to="/auth/login?redirect=/posts/new">
           登录后发帖
         </ULink>
@@ -113,7 +113,7 @@ onMounted(() => {
     <UAlert v-if="author" variant="info">
       <span>正在查看 {{ authorName }} 的公开帖子</span>
       <template #action>
-        <UButton size="small" outline @click="clearAuthor">查看全部</UButton>
+        <UButton outline @click="clearAuthor">查看全部</UButton>
       </template>
     </UAlert>
 
@@ -149,7 +149,7 @@ onMounted(() => {
     <UAlert v-if="error" variant="error">
       <span>{{ error }}</span>
       <template #action>
-        <UButton size="small" outline @click="loadPosts(true)">重试</UButton>
+        <UButton outline @click="loadPosts(true)">重试</UButton>
       </template>
     </UAlert>
 
@@ -160,7 +160,7 @@ onMounted(() => {
       </div>
       <UEmptyState v-else description="暂时没有符合条件的帖子。">
         <template #action>
-          <UButton v-if="canPost" size="small" @click="router.push('/posts/new')">
+          <UButton v-if="canPost" @click="router.push('/posts/new')">
             发布第一篇帖子
           </UButton>
           <ULink v-else-if="!auth.isAuthenticated" to="/auth/login">登录后参与讨论</ULink>

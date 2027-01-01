@@ -128,15 +128,7 @@
 }
 
 .data-table .row-actions .u-button {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 12px;
   box-shadow: none;
-}
-
-.data-table .row-actions .u-button:hover:not(:disabled) {
-  transform: none;
 }
 
 .table-toolbar {
