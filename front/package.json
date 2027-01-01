@@ -19,8 +19,8 @@
     "vue-router": "^4.5.1"
   },
   "overrides": {
-    "minimatch": "^11.0.8",
-    "glob": "^14.0.6"
+    "minimatch": "^11.0.33",
+    "glob": "^15.0.21"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.2",
