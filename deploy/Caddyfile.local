@@ -1,0 +1,19 @@
+# 本地 Docker 部署入口：HTTP 监听容器 80 端口，由 compose 映射到宿主机。
+# localhost 属于安全上下文，WebAuthn 与会话 Cookie 可直接在 http://localhost 使用。
+:80 {
+	encode zstd gzip
+
+	reverse_proxy app:8080
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -26,7 +26,7 @@ services:
     # 镜像自带 HEALTHCHECK（GET /api/health），caddy 等它就绪后再接入流量
     security_opt:
       - "no-new-privileges:true"
-    # 应用没有实现优雅退出，给 10 秒让连接自然收尾即可
+    # 应用收到 SIGTERM 后停止接收新请求，最多等待在途请求 8 秒；给 10 秒余量
     stop_grace_period: 10s
     logging:
       driver: json-file

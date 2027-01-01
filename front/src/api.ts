@@ -12,10 +12,19 @@ export class ApiError extends Error {
   }
 }
 
+export type AccountStatus = 'active' | 'disabled' | 'unverified'
+
+export type Role = 'user' | 'moderator' | 'admin' | 'super'
+
 export interface PublicUser {
   id: string
   email: string
   display_name: string
+  status: AccountStatus
+  /** 账户角色；权限由其层级继承而来 */
+  role: Role
+  /** 服务端算出的最终有效权限（角色授权 ∪ 个人 allow − 个人 deny） */
+  permissions: string[]
   created_at?: string | null
   has_password: boolean
   passkey_count: number
@@ -46,6 +55,166 @@ export interface UserStats {
   notes: number
   pinned: number
   passkeys: number
+}
+
+/** 权限目录中的一项。 */
+export interface PermissionEntry {
+  permission: string
+  description: string
+}
+
+export interface RoleEntry {
+  name: Role
+  rank: number
+}
+
+export interface OverrideEntry {
+  permission: string
+  effect: 'allow' | 'deny'
+}
+
+/** 某个用户的授权视图（GET/PUT/DELETE /api/permissions/{uid}）。 */
+export interface AuthorizationView {
+  user_id: string
+  display_name?: string
+  role: Role
+  overrides: OverrideEntry[]
+  effective: string[]
+}
+
+export interface PermissionCatalog {
+  permissions: PermissionEntry[]
+  roles: RoleEntry[]
+}
+
+/** 只读审计日志条目。`detail` 为各事件自定义的 JSON 详情。 */
+export interface AuditLogEntry {
+  id: number
+  created_at: string
+  actor_id: string | null
+  event: string
+  target_id: string | null
+  detail: Record<string, unknown>
+}
+
+export interface AuditLogListParams {
+  event?: string
+  /** 同时匹配 actor_id 与 target_id */
+  user_id?: string
+  limit?: number
+  cursor?: string
+}
+
+export interface AuditLogListResponse {
+  logs: AuditLogEntry[]
+  next_cursor: string | null
+}
+
+export type PostStatus = 'published' | 'hidden' | 'deleted'
+
+export interface PostCategoryBrief {
+  id: string
+  slug: string
+  name: string
+  icon: string
+}
+
+/** 帖子板块；`can_post` 是服务端按当前登录用户算出的发帖能力。 */
+export interface PostCategory extends PostCategoryBrief {
+  description: string
+  required_permission: string | null
+  sort_order: number
+  is_active: boolean
+  created_at?: string | null
+  updated_at?: string | null
+  can_post: boolean
+}
+
+export interface PostCategoryInput {
+  slug?: string
+  name: string
+  description?: string
+  icon?: string
+  /** `null` 表示清空额外权限要求；省略表示不修改（仅 PATCH）。 */
+  required_permission?: string | null
+  sort_order?: number
+  is_active?: boolean
+}
+
+/** 作者摘要：账户注销后 `id` 为 null，昵称为「已注销用户」。 */
+export interface PostAuthor {
+  id: string | null
+  display_name: string
+}
+
+export interface PostSummary {
+  id: string
+  title: string
+  excerpt: string
+  category: PostCategoryBrief
+  author: PostAuthor
+  status: PostStatus
+  pinned: boolean
+  featured: boolean
+  comments_locked: boolean
+  moderation_note: string | null
+  deleted_at: string | null
+  comment_count: number
+  created_at: string
+  updated_at: string
+  last_activity_at: string
+}
+
+export interface PostDetail extends PostSummary {
+  /** Markdown 原文（编辑时回填） */
+  content: string
+  /** 服务端按当前清洗规则实时渲染的 HTML */
+  content_html: string
+}
+
+export interface PostCapabilities {
+  can_edit: boolean
+  can_delete: boolean
+  can_moderate: boolean
+  can_comment: boolean
+}
+
+export interface PostResponse {
+  post: PostDetail
+  capabilities: PostCapabilities
+}
+
+export interface PostListResponse {
+  posts: PostSummary[]
+  next_cursor: string | null
+}
+
+export interface PostListParams {
+  category?: string
+  author?: string
+  sort?: 'latest' | 'active'
+  limit?: number
+  cursor?: string
+}
+
+export interface AdminPostListParams extends PostListParams {
+  status?: PostStatus
+}
+
+export interface PostComment {
+  id: string
+  post_id: string
+  author: PostAuthor
+  content: string
+  status: PostStatus
+  created_at: string
+  deleted_at: string | null
+  can_delete: boolean
+  can_moderate: boolean
+}
+
+export interface PostCommentListResponse {
+  comments: PostComment[]
 }
 
 /** 用户主页的公开资料。邮箱、密码状态、通行密钥数量都不对外展示。 */
@@ -118,10 +287,23 @@ function post<T>(path: string, body?: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body })
 }
 
+function toQuery(params: object): string {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+  }
+  const query = search.toString()
+  return query ? `?${query}` : ''
+}
+
 export const api = {
   health: () => request<{ status: string; service: string }>('/health'),
   register: (payload: { email: string; password: string; display_name?: string }) =>
-    post<{ ok: boolean; email: string }>('/auth/register', payload),
+    post<{ ok: boolean; email: string; verification_sent: boolean }>('/auth/register', payload),
+  sendVerificationCode: () =>
+    post<{ ok: boolean; delivered: string; retry_after: number }>('/auth/email/send'),
+  verifyEmail: (code: string) =>
+    post<{ ok: boolean; user: PublicUser }>('/auth/email/verify', { code }),
   login: (payload: { email: string; password: string }) =>
     post<SessionResponse>('/auth/login', payload),
   logout: () => post<{ ok: boolean }>('/auth/logout'),
@@ -145,17 +327,131 @@ export const api = {
     credential: unknown
     label?: string
   }) => post<PasskeyView>('/passkeys/register/finish', payload),
-  passkeyLoginBegin: (email?: string) =>
-    post<{ flow_id: string; public_key: unknown }>(
-      '/passkeys/login/begin',
-      email ? { email } : {},
-    ),
+  passkeyLoginBegin: () =>
+    post<{ flow_id: string; public_key: unknown }>('/passkeys/login/begin', {}),
   passkeyLoginFinish: (payload: { flow_id: string; credential: unknown }) =>
     post<SessionResponse>('/passkeys/login/finish', payload),
+  /** 用户列表。邮箱只在持有 user:email:read 时才出现在响应里。 */
   listUsers: () =>
-    request<{ users: Array<PublicUser & { last_login_at?: string | null }> }>('/users'),
+    request<{
+      users: Array<
+        Omit<PublicUser, 'email' | 'has_password' | 'passkey_count'> & {
+          email?: string
+          has_password: boolean
+          passkey_count: number
+          last_login_at?: string | null
+        }
+      >
+    }>('/users'),
   userProfile: (uid: string) => request<UserProfile>(`/users/${encodeURIComponent(uid)}`),
   passkeys: () => request<PasskeyView[]>('/passkeys'),
   deletePasskey: (id: string) =>
     request<{ ok: boolean }>(`/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  mailSettings: () =>
+    request<MailSettingsView>('/admin/mail'),
+  updateMailSettings: (payload: Partial<MailSettingsUpdate>) =>
+    request<MailSettingsView>('/admin/mail', { method: 'PATCH', body: payload }),
+  sendTestMail: (to: string) => post<{ ok: boolean; delivered: string }>('/admin/mail/test', { to }),
+
+  permissionCatalog: () => request<PermissionCatalog>('/permissions'),
+  userAuthorization: (uid: string) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`),
+  setUserAuthorization: (
+    uid: string,
+    payload: { role: Role; overrides: OverrideEntry[] },
+  ) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  clearUserAuthorization: (uid: string) =>
+    request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    }),
+
+  auditLogs: (params: AuditLogListParams = {}) =>
+    request<AuditLogListResponse>(`/admin/audit-logs${toQuery({ ...params })}`),
+
+  // ---------------------------------------------------------------- 帖子系统
+  postCategories: () => request<{ categories: PostCategory[] }>('/post-categories'),
+  adminPostCategories: () =>
+    request<{ categories: PostCategory[] }>('/admin/post-categories'),
+  createPostCategory: (payload: PostCategoryInput) =>
+    post<{ category: PostCategory }>('/admin/post-categories', payload),
+  updatePostCategory: (id: string, payload: Partial<PostCategoryInput>) =>
+    request<{ category: PostCategory }>(`/admin/post-categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  listPosts: (params: PostListParams = {}) =>
+    request<PostListResponse>(`/posts${toQuery({ ...params })}`),
+  listMyPosts: (params: Omit<PostListParams, 'category' | 'author'> = {}) =>
+    request<PostListResponse>(`/posts/mine${toQuery({ ...params })}`),
+  adminPosts: (params: AdminPostListParams = {}) =>
+    request<PostListResponse>(`/admin/posts${toQuery({ ...params })}`),
+  getPost: (id: string) =>
+    request<PostResponse>(`/posts/${encodeURIComponent(id)}`),
+  createPost: (payload: { category_id: string; title: string; content: string }) =>
+    post<PostResponse>('/posts', payload),
+  updatePost: (
+    id: string,
+    payload: { category_id?: string; title?: string; content?: string },
+  ) =>
+    request<PostResponse>(`/posts/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  deletePost: (id: string) =>
+    request<{ ok: boolean }>(`/posts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  moderatePost: (id: string, payload: { action: string; note?: string }) =>
+    post<{ ok: boolean }>(`/posts/${encodeURIComponent(id)}/moderate`, payload),
+  listPostComments: (postId: string) =>
+    request<PostCommentListResponse>(`/posts/${encodeURIComponent(postId)}/comments`),
+  createPostComment: (postId: string, content: string) =>
+    post<{ comment: PostComment }>(`/posts/${encodeURIComponent(postId)}/comments`, {
+      content,
+    }),
+  deletePostComment: (postId: string, commentId: string) =>
+    request<{ ok: boolean }>(
+      `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+    ),
+  moderatePostComment: (postId: string, commentId: string, action: 'hide' | 'restore') =>
+    post<{ ok: boolean }>(
+      `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/moderate`,
+      { action },
+    ),
+}
+
+export interface MailSettingsView {
+  provider: 'smtp' | 'api'
+  enabled: boolean
+  from_name: string
+  from_email: string
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_tls: 'starttls' | 'implicit' | 'none'
+  smtp_username: string | null
+  smtp_password_set: boolean
+  api_url: string | null
+  api_key_set: boolean
+  api_body_template: string | null
+}
+
+export interface MailSettingsUpdate {
+  provider: 'smtp' | 'api'
+  enabled: boolean
+  from_name: string
+  from_email: string
+  smtp_host: string | null
+  smtp_port: number | null
+  smtp_tls: 'starttls' | 'implicit' | 'none'
+  smtp_username: string | null
+  /** 省略表示保持不变；传空字符串表示清除已保存的密钥。 */
+  smtp_password?: string | null
+  api_url: string | null
+  /** 省略表示保持不变；传空字符串表示清除已保存的密钥。 */
+  api_key?: string | null
+  api_body_template: string | null
 }

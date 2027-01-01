@@ -1,120 +1,36 @@
 mod api;
 mod auth;
+mod bootstrap;
+mod config;
+mod content;
+mod content_limit;
 mod db;
 mod error;
 mod flow;
+mod login_limit;
+mod mailer;
 mod models;
 mod passkey;
+mod permissions;
+#[cfg(test)]
+mod post_tests;
+
 mod redis_conn;
 mod repo;
+mod routes;
 mod session;
 mod state;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
-
-use axum::extract::{Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
-use axum::middleware::Next;
-use axum::response::Response;
-use axum::routing::{delete, get, patch, post};
-use axum::Router;
-use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::services::{ServeDir, ServeFile};
-use tower_http::trace::TraceLayer;
-use url::Url;
+use std::time::Duration;
 
 use crate::db::Db;
-use crate::error::ApiError;
 use crate::flow::FlowStore;
+use crate::login_limit::LoginLimiter;
 use crate::session::SessionStore;
 use crate::state::AppState;
-
-struct Config {
-    host: String,
-    port: u16,
-    database_url: String,
-    rp_id: String,
-    rp_origin: Url,
-    rp_name: String,
-    extra_origins: Vec<Url>,
-    cookie_secure: bool,
-    dist_dir: PathBuf,
-    redis_url: Option<String>,
-}
-
-impl Config {
-    fn from_env() -> anyhow::Result<Self> {
-        let database_url = std::env::var("DATABASE_URL")
-            .map_err(|_| anyhow::anyhow!("缺少环境变量 DATABASE_URL（PostgreSQL 连接串）"))?;
-
-        let rp_id = std::env::var("RP_ID").unwrap_or_else(|_| "localhost".to_string());
-        let rp_origin = std::env::var("RP_ORIGIN")
-            .unwrap_or_else(|_| "http://localhost:5173".to_string())
-            .parse::<Url>()?;
-        let extra_origins: Vec<Url> = std::env::var("EXTRA_ORIGINS")
-            .unwrap_or_default()
-            .split(',')
-            .filter(|s| !s.trim().is_empty())
-            .filter_map(|s| s.trim().parse::<Url>().ok())
-            .collect();
-
-        Ok(Self {
-            // 默认只绑本机；局域网访问时设 HOST=0.0.0.0。
-            host: std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
-            port: std::env::var("PORT")
-                .ok()
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(8080),
-            database_url,
-            rp_id,
-            rp_origin,
-            rp_name: std::env::var("RP_NAME").unwrap_or_else(|_| "LightStar 社区".to_string()),
-            extra_origins,
-            cookie_secure: std::env::var("COOKIE_SECURE")
-                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                .unwrap_or(false),
-            dist_dir: std::env::var("DIST_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|_| PathBuf::from("../front/dist")),
-            redis_url: std::env::var("REDIS_URL")
-                .ok()
-                .map(|url| url.trim().to_string())
-                .filter(|url| !url.is_empty()),
-        })
-    }
-}
-
-/// 写请求的来源校验，作为 `SameSite=Lax` 之外的第二道防线。
-///
-/// 规则是「带了 Origin 就必须合法」而不是「必须带 Origin」：
-/// 跨站表单提交一定会带 Origin（会被拒绝），而某些浏览器对同源请求
-/// 不发 Origin，强行要求反而会误伤登录。GET/HEAD/OPTIONS 不改状态，放行。
-async fn csrf_guard(
-    State(state): State<AppState>,
-    req: Request,
-    next: Next,
-) -> Result<Response, ApiError> {
-    let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if !safe {
-        if let Some(origin) = req.headers().get(header::ORIGIN) {
-            let origin = origin.to_str().unwrap_or_default();
-            let allowed = state
-                .allowed_origins
-                .iter()
-                .any(|candidate| candidate.eq_ignore_ascii_case(origin));
-            if !allowed {
-                return Err(ApiError::new(
-                    StatusCode::FORBIDDEN,
-                    "csrf_rejected",
-                    "请求来源校验失败",
-                ));
-            }
-        }
-    }
-    Ok(next.run(req).await)
-}
+use config::Config;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -137,6 +53,16 @@ async fn main() -> anyhow::Result<()> {
         Err(err) => tracing::warn!(%err, "加载 server/.env 失败"),
     }
 
+    // 运维子命令：不启动 HTTP 服务。
+    if let Some(command) = std::env::args().nth(1) {
+        match command.as_str() {
+            "reset-password" => return bootstrap::reset_super_password_command().await,
+            other => {
+                anyhow::bail!("未知命令：{other}\n可用命令：reset-password（重置 super 账户密码）")
+            }
+        }
+    }
+
     let cfg = Config::from_env()?;
 
     // 数据库连接失败直接拒绝启动，避免带着坏配置对外服务。
@@ -148,16 +74,17 @@ async fn main() -> anyhow::Result<()> {
         .map_err(|err| anyhow::anyhow!("执行数据库迁移失败：{err}"))?;
     tracing::info!("PostgreSQL 已连接，表结构已就绪");
 
+    bootstrap::ensure_super(&db, cfg.super_email.as_deref()).await?;
+
+    let mail_settings_key = mailer::parse_mail_settings_key(cfg.mail_settings_key.clone())
+        .map_err(|err| anyhow::anyhow!("MAIL_SETTINGS_KEY 配置错误：{err}"))?;
+    if mail_settings_key.is_none() {
+        tracing::warn!("MAIL_SETTINGS_KEY 未配置：无法在控制台保存或读取邮件密钥");
+    }
+
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
     for origin in &cfg.extra_origins {
         allowed_origins.push(origin.as_str().trim_end_matches('/').to_string());
-    }
-
-    let mut allowed_headers: Vec<HeaderValue> = Vec::new();
-    for origin in &allowed_origins {
-        if let Ok(v) = origin.parse::<HeaderValue>() {
-            allowed_headers.push(v);
-        }
     }
 
     if !cfg.cookie_secure {
@@ -193,75 +120,40 @@ async fn main() -> anyhow::Result<()> {
         "认证存储已就绪（redis = 多实例共享、重启不掉线）"
     );
 
+    // 登录限流与认证存储共用 Redis；未配置时退回进程内存（单实例开发）。
+    let login_limiter = match &redis {
+        Some(conn) => LoginLimiter::redis(conn.clone()),
+        None => LoginLimiter::memory(),
+    };
+    tracing::info!(backend = login_limiter.backend_name(), "登录失败限流已就绪");
+
+    // 帖子与评论写入限流与认证存储共用 Redis；未配置时退回进程内存。
+    let content_limiter = match &redis {
+        Some(conn) => content_limit::ContentLimiter::redis(conn.clone()),
+        None => content_limit::ContentLimiter::memory(),
+    };
+    tracing::info!(
+        backend = content_limiter.backend_name(),
+        "内容写入限流已就绪"
+    );
+
     let state = AppState {
         db,
         flows: Arc::new(flows),
         sessions: Arc::new(sessions),
+        login_limiter,
+        content_limiter,
         cookie_secure: cfg.cookie_secure,
+        mailer: Some(Arc::new(mailer::Mailer::new())),
+        mail_settings_key,
         rp_id: cfg.rp_id.clone(),
         rp_name: cfg.rp_name.clone(),
         allowed_origins,
     };
 
-    let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::list(allowed_headers))
-        .allow_credentials(true)
-        .allow_methods([
-            Method::GET,
-            Method::POST,
-            Method::PATCH,
-            Method::DELETE,
-            Method::OPTIONS,
-        ])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
-
     tracing::info!(origins = ?state.allowed_origins, "允许的来源（CORS 与写请求来源校验共用）");
 
-    let api = Router::new()
-        .route("/health", get(api::health))
-        .route("/auth/register", post(api::register))
-        .route("/auth/login", post(api::login))
-        .route("/auth/logout", post(api::logout))
-        .route(
-            "/auth/me",
-            get(api::me).patch(api::update_me).delete(api::delete_me),
-        )
-        .route("/auth/sessions", get(api::list_sessions))
-        .route("/auth/sessions/{id}", delete(api::revoke_session))
-        .route(
-            "/passkeys/register/begin",
-            post(api::passkey_register_begin),
-        )
-        .route(
-            "/passkeys/register/finish",
-            post(api::passkey_register_finish),
-        )
-        .route("/passkeys/login/begin", post(api::passkey_login_begin))
-        .route("/passkeys/login/finish", post(api::passkey_login_finish))
-        .route("/passkeys", get(api::list_passkeys))
-        .route("/passkeys/{id}", delete(api::delete_passkey))
-        .route("/notes", get(api::list_notes).post(api::create_note))
-        .route(
-            "/notes/{id}",
-            patch(api::update_note).delete(api::delete_note),
-        )
-        .route("/stats", get(api::stats))
-        .route("/users", get(api::list_users))
-        .route("/users/{uid}", get(api::user_profile))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            csrf_guard,
-        ));
-
-    let index = cfg.dist_dir.join("index.html");
-    let static_files = ServeDir::new(&cfg.dist_dir).fallback(ServeFile::new(index.clone()));
-
-    let app = Router::new()
-        .nest("/api", api)
-        .fallback_service(static_files)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state);
+    let app = routes::build(state, cfg.dist_dir.clone());
 
     let host = cfg
         .host
@@ -272,16 +164,106 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!("服务已启动 http://{addr}");
     tracing::info!(rp_id = %cfg.rp_id, rp_origin = %cfg.rp_origin, "WebAuthn 依赖方配置");
-    if !index.exists() {
-        tracing::warn!(dist = %cfg.dist_dir.display(), "前端产物不存在，仅提供 API（开发时请使用 Vite）");
+
+    // ConnectInfo 提供 TCP 对端地址，供登录限流在缺少 X-Forwarded-For 时兜底。
+    // 优雅退出分两段：收到 Ctrl-C / SIGTERM 前不设总时长上限；收到信号后
+    // 最多再等 8 秒让在途请求完成（compose 给 10 秒退出宽限，留 2 秒余量）。
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    });
+
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(wait_for_shutdown(shutdown_rx.clone()));
+
+    serve_until_shutdown(server, shutdown_rx, Duration::from_secs(8)).await?;
+    Ok(())
+}
+
+/// 等待退出信号置位（收到 Ctrl-C / SIGTERM 后调用方发送 `true`）。
+async fn wait_for_shutdown(mut rx: tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if *rx.borrow_and_update() {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            // 信号任务异常退出：不再触发退出，避免服务被误停。
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// 运行 HTTP 服务直到它自行结束；收到退出信号后最多再等待 `drain_grace` 让在途请求完成。
+async fn serve_until_shutdown(
+    server: impl std::future::IntoFuture<Output = std::io::Result<()>>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+    drain_grace: Duration,
+) -> std::io::Result<()> {
+    let server = server.into_future();
+    tokio::pin!(server);
+
+    let drain_timeout = async move {
+        wait_for_shutdown(shutdown_rx).await;
+        tokio::time::sleep(drain_grace).await;
+    };
+    tokio::pin!(drain_timeout);
+
+    tokio::select! {
+        result = &mut server => result,
+        _ = &mut drain_timeout => {
+            tracing::warn!(
+                grace_secs = drain_grace.as_secs(),
+                "优雅退出超时，仍有在途请求未完成"
+            );
+            Ok(())
+        }
+    }
+}
+
+/// 等待 Ctrl-C 或 SIGTERM，随后停止接收新连接并等待在途请求完成。
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => {}
+            Err(err) => {
+                tracing::error!(%err, "监听 Ctrl-C 失败");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                tracing::error!(%err, "监听 SIGTERM 失败");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
     }
 
-    axum::serve(listener, app).await?;
-    Ok(())
+    tracing::info!("收到退出信号：停止接收新请求，等待在途请求完成");
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{serve_until_shutdown, Duration};
+
     /// `.env.example` 必须能被 dotenvy 解析：含空格的值要加引号，
     /// 否则真实 `.env` 会从该行开始静默截断（例如 RP_NAME）。
     #[test]
@@ -295,5 +277,51 @@ mod tests {
             entries.iter().any(|(key, _)| key == "DATABASE_URL"),
             "示例配置应包含 DATABASE_URL"
         );
+    }
+
+    #[tokio::test]
+    async fn server_keeps_running_without_shutdown_signal() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let server = std::future::pending::<std::io::Result<()>>();
+        let result = tokio::time::timeout(
+            Duration::from_millis(150),
+            serve_until_shutdown(server, rx, Duration::from_millis(30)),
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "未收到退出信号时，服务不应因宽限计时提前退出"
+        );
+    }
+
+    #[tokio::test]
+    async fn shutdown_drain_waits_grace_before_timing_out() {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let _ = tx.send(true);
+        });
+
+        let started = std::time::Instant::now();
+        let server = std::future::pending::<std::io::Result<()>>();
+        let result = serve_until_shutdown(server, rx, Duration::from_millis(60)).await;
+        assert!(result.is_ok());
+        assert!(
+            started.elapsed() >= Duration::from_millis(60),
+            "收到退出信号后应等待在途请求宽限期"
+        );
+    }
+
+    #[tokio::test]
+    async fn server_result_is_returned_before_drain_timeout() {
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        let server = async { Ok(()) };
+        let result = tokio::time::timeout(
+            Duration::from_millis(200),
+            serve_until_shutdown(server, rx, Duration::from_secs(8)),
+        )
+        .await
+        .expect("服务自行结束时不应等待宽限期");
+        assert!(result.is_ok());
     }
 }

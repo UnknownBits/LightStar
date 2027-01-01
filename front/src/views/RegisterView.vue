@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/u-button.vue'
-import ULink from '@/components/u-link.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UField from '@/components/ui/UField.vue'
+import UInput from '@/components/ui/UInput.vue'
+import ULink from '@/components/ui/ULink.vue'
+import UProgress from '@/components/ui/UProgress.vue'
 import { ApiError } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -52,8 +56,14 @@ async function onSubmit() {
       password: password.value,
       display_name: displayName.value.trim() || undefined,
     })
-    // 注册不自动登录：跳到登录页并预填刚注册的邮箱。
-    router.replace({ name: 'login', query: { email: result.email } })
+    // 注册不自动登录：跳到登录页并预填邮箱，提示用户查收验证邮件。
+    router.replace({
+      name: 'login',
+      query: {
+        email: result.email,
+        ...(result.verification_sent ? { verify: 'sent' } : {}),
+      },
+    })
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : '注册失败，请重试'
   } finally {
@@ -66,11 +76,10 @@ async function onSubmit() {
   <div class="auth">
     <Card title="注册 LightStar 账号" icon="✨">
       <form class="auth__form" @submit.prevent="onSubmit">
-        <div v-if="error" class="alert" role="alert">{{ error }}</div>
+        <UAlert v-if="error" variant="error">{{ error }}</UAlert>
 
-        <div class="field">
-          <label for="reg-email">邮箱</label>
-          <input
+        <UField label="邮箱" for-id="reg-email">
+          <UInput
             id="reg-email"
             v-model="email"
             type="email"
@@ -78,12 +87,11 @@ async function onSubmit() {
             placeholder="you@example.com"
             :disabled="submitting"
             required
-          >
-        </div>
+          />
+        </UField>
 
-        <div class="field">
-          <label for="reg-name">昵称 <span class="optional">可选</span></label>
-          <input
+        <UField label="昵称" for-id="reg-name" optional>
+          <UInput
             id="reg-name"
             v-model="displayName"
             type="text"
@@ -91,12 +99,11 @@ async function onSubmit() {
             autocomplete="nickname"
             placeholder="怎么称呼你"
             :disabled="submitting"
-          >
-        </div>
+          />
+        </UField>
 
-        <div class="field">
-          <label for="reg-password">密码</label>
-          <input
+        <UField label="密码" for-id="reg-password">
+          <UInput
             id="reg-password"
             v-model="password"
             type="password"
@@ -104,21 +111,21 @@ async function onSubmit() {
             placeholder="至少 8 位字符"
             :disabled="submitting"
             required
-          >
+          />
           <div class="meter">
-            <span
-              v-for="i in 4"
-              :key="i"
-              class="meter-bar"
-              :class="{ on: strength.level >= i }"
+            <UProgress
+              class="meter__bar"
+              :percent="strength.level * 25"
+              :steps="4"
+              height="4px"
+              aria-label="密码强度"
             />
             <span class="meter-label">{{ strength.label }}</span>
           </div>
-        </div>
+        </UField>
 
-        <div class="field">
-          <label for="reg-confirm">确认密码</label>
-          <input
+        <UField label="确认密码" for-id="reg-confirm">
+          <UInput
             id="reg-confirm"
             v-model="confirm"
             type="password"
@@ -126,8 +133,8 @@ async function onSubmit() {
             placeholder="请再次输入密码"
             :disabled="submitting"
             required
-          >
-        </div>
+          />
+        </UField>
 
         <UButton size="large" native-type="submit" block :disabled="submitting">
           {{ submitting ? '创建中…' : '创建账号' }}
@@ -135,7 +142,7 @@ async function onSubmit() {
       </form>
 
       <template #footer>
-        <p>已有账号？<ULink to="/login">返回登录</ULink></p>
+        <p>已有账号？<ULink to="/auth/login">返回登录</ULink></p>
       </template>
     </Card>
   </div>
@@ -158,56 +165,14 @@ async function onSubmit() {
   gap: 16px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field label {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.field input {
-  width: 100%;
-  padding: 11px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  outline: 0;
-  background: var(--surface-strong);
-  color: var(--text);
-  font: inherit;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.field input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
-.optional {
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
 .meter {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
-.meter-bar {
+.meter__bar {
   flex: 1;
-  height: 4px;
-  border-radius: 99px;
-  background: var(--border);
-}
-
-.meter-bar.on {
-  background: var(--accent);
 }
 
 .meter-label {
@@ -215,14 +180,6 @@ async function onSubmit() {
   color: var(--text-muted);
   font-size: 11px;
   text-align: right;
-}
-
-.alert {
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--accent-10);
-  color: var(--accent);
-  font-size: 13px;
 }
 
 .auth p {

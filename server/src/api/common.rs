@@ -4,17 +4,86 @@ use axum::http::header::USER_AGENT;
 use axum::http::HeaderMap;
 
 use crate::auth;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::models::{PublicUser, SessionResponse, UserRow};
+use crate::permissions::{self, Role};
 use crate::repo;
 use crate::session;
 use crate::state::AppState;
 
+/// 校验并规范化 UUID 路径/查询/请求体字段；非法值统一返回 400。
+pub(super) fn parse_uuid_field(raw: &str, field: &str) -> ApiResult<String> {
+    let trimmed = raw.trim();
+    uuid::Uuid::parse_str(trimmed)
+        .map(|id| id.to_string())
+        .map_err(|_| ApiError::bad_request(format!("{field} 格式不正确")))
+}
+
+/// 审计写入失败只记错误日志，不回滚已经成功的业务操作。
+pub(super) async fn audit_best_effort(
+    state: &AppState,
+    actor_id: &str,
+    event: &str,
+    target_id: &str,
+    detail: serde_json::Value,
+) {
+    if let Err(err) = repo::audit(&state.db, Some(actor_id), event, Some(target_id), detail).await {
+        tracing::error!(
+            error = %err.message,
+            actor = %actor_id,
+            event,
+            target = %target_id,
+            "写入审计日志失败"
+        );
+    }
+}
+
+/// 邮箱规范化，供注册/资料修改/管理端共用。
+pub fn normalize_email_shared(raw: &str) -> ApiResult<String> {
+    let email = raw.trim().to_lowercase();
+    let valid = email.len() >= 5
+        && email.len() <= 254
+        && email.contains('@')
+        && email
+            .split('@')
+            .nth(1)
+            .map(|d| d.contains('.'))
+            .unwrap_or(false);
+    if !valid {
+        return Err(ApiError::bad_request("请输入有效的邮箱地址"));
+    }
+    Ok(email)
+}
+
+/// 读取用户的角色与最终有效权限。
+///
+/// 用户不存在时按最小权限返回，避免调用方在这里额外处理 `Option`。
+async fn authorization_of(state: &AppState, user_id: &str) -> ApiResult<(Role, Vec<String>)> {
+    let Some(snapshot) = repo::authorization_snapshot(&state.db, user_id).await? else {
+        return Ok((Role::User, Vec::new()));
+    };
+    let role = snapshot.role;
+    let permissions = permissions::effective_permissions(
+        &snapshot.role_permissions,
+        &snapshot.allows,
+        &snapshot.denies,
+    );
+    Ok((role, permissions))
+}
+
 pub(super) async fn build_session(state: &AppState, user: UserRow) -> ApiResult<SessionResponse> {
     let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
+    let (role, permissions) = authorization_of(state, &user.id).await?;
     Ok(SessionResponse {
-        user: PublicUser::from_row(&user, passkeys),
+        user: PublicUser::from_row(&user, passkeys, role, permissions),
     })
+}
+
+/// 构造对外用户视图，保证 `role` / `permissions` 与实际授权一致。
+pub(super) async fn public_user(state: &AppState, user: &UserRow) -> ApiResult<PublicUser> {
+    let passkeys = repo::count_passkeys(&state.db, &user.id).await?;
+    let (role, permissions) = authorization_of(state, &user.id).await?;
+    Ok(PublicUser::from_row(user, passkeys, role, permissions))
 }
 
 /// 从 User-Agent 解析一个可读的设备描述（只保存解析结果，不保存原始 UA）。

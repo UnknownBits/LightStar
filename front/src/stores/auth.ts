@@ -23,6 +23,25 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(user.value))
   const webAuthnAvailable = computed(() => webAuthnSupported())
+  /** 当前账户角色；未登录时按最小权限视为 user。 */
+  const role = computed(() => user.value?.role ?? 'user')
+  const permissions = computed(() => user.value?.permissions ?? [])
+
+  /** 前端只用于显隐菜单与路由守卫；真正的判定永远在服务端。 */
+  function can(permission: string): boolean {
+    return permissions.value.includes(permission)
+  }
+
+  /** 是否具备任一管理能力（决定控制台入口是否显示）。 */
+  const canManage = computed(
+    () =>
+      can('user:read') ||
+      can('mail:settings:read') ||
+      can('user:permission:update') ||
+      can('post:moderate') ||
+      can('post:category:manage') ||
+      can('audit:read'),
+  )
 
   function cancelPasskeyAutofill() {
     autofillGeneration += 1
@@ -92,11 +111,11 @@ export const useAuthStore = defineStore('auth', () => {
     email: string
     password: string
     display_name?: string
-  }): Promise<{ email: string }> {
+  }): Promise<{ email: string; verification_sent: boolean }> {
     busy.value = true
     try {
       const result = await api.register(payload)
-      return { email: result.email }
+      return { email: result.email, verification_sent: result.verification_sent }
     } finally {
       busy.value = false
     }
@@ -171,6 +190,10 @@ export const useAuthStore = defineStore('auth', () => {
     bootstrapped,
     isAuthenticated,
     webAuthnAvailable,
+    role,
+    permissions,
+    can,
+    canManage,
     applyUser,
     bootstrap,
     login,

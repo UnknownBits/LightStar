@@ -1,9 +1,36 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import Card from '@/components/Card.vue'
-import UButton from '@/components/u-button.vue'
+import Card from '@/components/ui/Card.vue'
+import UAlert from '@/components/ui/UAlert.vue'
+import UButton from '@/components/ui/UButton.vue'
+import UEmptyState from '@/components/ui/UEmptyState.vue'
+import ULink from '@/components/ui/ULink.vue'
+import ULoading from '@/components/ui/ULoading.vue'
+import PostCard from '@/components/posts/PostCard.vue'
+import { ApiError, api, type PostSummary } from '@/api'
 
 const router = useRouter()
+
+const latestPosts = ref<PostSummary[]>([])
+const latestLoading = ref(true)
+const latestError = ref('')
+
+async function loadLatest() {
+  latestLoading.value = true
+  latestError.value = ''
+  try {
+    latestPosts.value = (await api.listPosts({ limit: 5 })).posts
+  } catch (err) {
+    latestError.value = err instanceof ApiError ? err.message : '加载最新帖子失败'
+  } finally {
+    latestLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadLatest()
+})
 
 const features = [
   {
@@ -33,7 +60,7 @@ const features = [
         <p>与志同道合的玩家一起探索、建造与冒险。加入我们，开启属于你的方块世界。</p>
         <div class="hero__actions">
           <UButton type="primary" size="large" @click="router.push('/register')">立即加入</UButton>
-          <UButton outline size="large" @click="router.push('/login')">登录社区</UButton>
+          <UButton outline size="large" @click="router.push('/auth/login')">登录社区</UButton>
         </div>
       </div>
       <div class="hero__panel" aria-hidden="true">
@@ -55,6 +82,40 @@ const features = [
           {{ feature.description }}
         </Card>
       </div>
+    </section>
+
+    <section class="latest-posts">
+      <Card>
+        <template #head>
+          <div class="latest-head">
+            <div class="latest-head__title">
+              <span class="latest-head__icon" aria-hidden="true">📝</span>
+              <h3>最新帖子</h3>
+            </div>
+            <ULink to="/posts">查看全部帖子 →</ULink>
+          </div>
+        </template>
+
+        <div class="latest-body">
+          <p class="latest-sub">看看社区最近在讨论什么，游客也能直接阅读。</p>
+
+          <UAlert v-if="latestError" variant="error">
+            <span>{{ latestError }}</span>
+            <template #action>
+              <UButton outline @click="loadLatest">重试</UButton>
+            </template>
+          </UAlert>
+          <ULoading v-else-if="latestLoading" text="正在加载最新帖子…" />
+          <div v-else-if="latestPosts.length" class="post-list">
+            <PostCard v-for="post in latestPosts" :key="post.id" :post="post" />
+          </div>
+          <UEmptyState v-else description="还没有公开帖子，登录后发布第一篇吧。">
+            <template #action>
+              <ULink to="/posts/new">去发帖 →</ULink>
+            </template>
+          </UEmptyState>
+        </div>
+      </Card>
     </section>
 
     <section class="start">
@@ -174,6 +235,47 @@ const features = [
   color: var(--text-muted);
 }
 
+.latest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+
+.latest-head__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.latest-head__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-10);
+  font-size: 20px;
+}
+
+.latest-head h3 {
+  color: var(--text);
+  font-size: 18px;
+}
+
+.latest-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.latest-sub {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 .start__steps li + li {
   margin-top: 8px;
 }
@@ -186,6 +288,13 @@ const features = [
 
   .hero__panel {
     min-height: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .latest-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
   }
 }
 </style>

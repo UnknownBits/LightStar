@@ -12,6 +12,9 @@
     --text: #e5e7eb;
     --text-muted: #9ca3af;
     --accent-strong: #60a5fa;
+    --segment-track: rgba(148, 163, 184, .14);
+    --segment-active: rgba(148, 163, 184, .26);
+    --segment-active-shadow: none;
 
     --small-border: #B6B6B6;
     --large-border: #C7C7C7;

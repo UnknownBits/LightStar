@@ -1,0 +1,141 @@
+# 本地完整部署：Caddy + 应用 + PostgreSQL + Redis
+#
+# 用法（在仓库根目录执行）：
+#   docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml up -d --build
+#
+# 访问：http://localhost:${APP_PORT:-8080}
+# 首次启动会创建 super 账户并把初始密码打印到 app 容器日志中。
+# PostgreSQL 与 Redis 均仅映射到 127.0.0.1 供本机数据库工具（如 Chat2DB）访问，不暴露到公网。
+
+name: lightstar-local
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: lightstar-local-caddy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy_data_local:/data
+      - caddy_config_local:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - local
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        CARGO_BUILD_JOBS: ${CARGO_BUILD_JOBS:-2}
+    image: lightstar:local
+    container_name: lightstar-local-app
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      DIST_DIR: /app/dist
+      DATABASE_URL: postgres://lightstar_app:${POSTGRES_PASSWORD:?请在 deploy/.env.local 中设置 POSTGRES_PASSWORD}@postgres:5432/lightstar?sslmode=disable
+      REDIS_URL: redis://:${REDIS_PASSWORD:?请在 deploy/.env.local 中设置 REDIS_PASSWORD}@redis:6379
+      RP_ID: localhost
+      RP_NAME: LightStar 社区
+      RP_ORIGIN: http://localhost:${APP_PORT:-8080}
+      EXTRA_ORIGINS: http://localhost:${APP_PORT:-8080}
+      COOKIE_SECURE: "false"
+      SUPER_EMAIL: ${SUPER_EMAIL:-admin@lightstar.local}
+      MAIL_SETTINGS_KEY: ${MAIL_SETTINGS_KEY:?请在 deploy/.env.local 中设置 MAIL_SETTINGS_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    security_opt:
+      - "no-new-privileges:true"
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    networks:
+      - local
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: lightstar-local-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: lightstar_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 deploy/.env.local 中设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: lightstar
+    volumes:
+      - postgres_data_local:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lightstar_app -d lightstar"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - local
+
+  redis:
+    image: redis:7-alpine
+    container_name: lightstar-local-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 deploy/.env.local 中设置 REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+      - redis_data_local:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - local
+
+networks:
+  local:
+    driver: bridge
+
+volumes:
+  caddy_data_local:
+  caddy_config_local:
+  postgres_data_local:
+  redis_data_local:
