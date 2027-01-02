@@ -186,7 +186,7 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 | [微软 OAuth 接入方案](docs/microsoft-oauth.md) | Microsoft Entra ID / OIDC 登录、账户绑定、控制台配置与安全设计（配置管理已实现，登录流程待实现） |
 | [WebAuthn 实现与安全审计](docs/webauthn.md) | 算法兼容矩阵、校验流程、attestation 策略与迁移评估 |
 | [帖子系统](docs/posts.md) | 板块、帖子、评论、版主管理、内容安全与限流 |
-| [好友系统方案](docs/friends.md) | 双向好友、申请审批、黑名单、数据模型与接口规划（待实现） |
+| [关注与好友系统方案](docs/friends.md) | 单向关注追踪动态、互关与好友申请、直接申请自动互关、黑名单（待实现） |
 | [下一步路线](docs/roadmap.md) | 上线阻塞、安全加固与后续功能计划 |
 | [部署说明](deploy/README.md) | 生产 Docker Compose / Caddy 与本地 Docker 栈 |
 
