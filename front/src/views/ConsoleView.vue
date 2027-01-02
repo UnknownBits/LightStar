@@ -375,7 +375,21 @@ onMounted(() => {
 <template>
   <div class="console-root">
     <div class="console-shell" :class="{ 'is-collapsed': sidebarCollapsed }">
-      <aside class="sidebar">
+      <aside id="console-sidebar" class="sidebar">
+        <button
+          type="button"
+          class="sidebar__collapse"
+          :class="{ 'is-collapsed': sidebarCollapsed }"
+          :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+          :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-expanded="!sidebarCollapsed"
+          aria-controls="console-sidebar"
+          @click="sidebarCollapsed = !sidebarCollapsed"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
         <nav class="sidebar__nav">
           <div v-for="group in navGroups" :key="group.title" class="sidebar__group">
             <div v-if="!sidebarCollapsed" class="sidebar__group-title">{{ group.title }}</div>
@@ -442,9 +456,6 @@ onMounted(() => {
           <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle">
           <template #actions>
             <div class="console__actions">
-              <UButton outline @click="sidebarCollapsed = !sidebarCollapsed">
-                {{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}
-              </UButton>
               <ULink to="/account">我的账户 →</ULink>
             </div>
           </template>
@@ -685,12 +696,67 @@ onMounted(() => {
   padding: 16px 12px;
   border-right: 1px solid var(--border);
   background: var(--sidebar-bg, var(--surface));
-  overflow-y: auto;
+  overflow: visible;
   transition: width 0.2s ease, flex-basis 0.2s ease;
 }
 .console-shell.is-collapsed .sidebar { flex-basis: 64px; width: 64px; }
 
-.sidebar__nav { flex: 1; display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
+.sidebar__collapse {
+  position: absolute;
+  top: 80px;
+  right: -12px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--sidebar-bg, var(--surface-strong));
+  color: var(--text-muted);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.sidebar__collapse:hover {
+  border-color: var(--accent-30);
+  background: var(--accent-10);
+  color: var(--accent);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.sidebar__collapse:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sidebar__collapse svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.3s ease;
+}
+
+.sidebar__collapse.is-collapsed svg {
+  transform: rotate(180deg);
+}
+
+.sidebar__nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .sidebar__group-title {
   padding: 0 10px 6px;
   color: var(--text-muted);
@@ -775,6 +841,7 @@ onMounted(() => {
 
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }
+  .sidebar__collapse { display: none; }
   .sidebar__group-title, .sidebar__label, .sidebar__footer { display: none; }
   .sidebar__item { justify-content: center; }
   .console__actions .u-link { display: none; }
