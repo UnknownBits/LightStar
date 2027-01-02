@@ -111,6 +111,7 @@
    - 反方向 `pending`：自动接受并补齐互关，返回 `accepted`；
    - 冷却期内重发：429 + `Retry-After`（不暴露被拒绝）；冷却期外复用 `declined` 行重置为 `pending`。
 4. **拉黑不可被被拉黑方覆盖**：A 已拉黑 B 时，B 再调用拉黑 A 保持拉黑方为 A，接口幂等成功；仅拉黑方本人可解除。被拉黑方的 `follows/status` 返回未关注，`friends/status` 返回 `none`。
+   - **禁用账户**：被禁用的账户**可以被正常用户拉黑**（拉黑目标不要求 `active`，不存在才返回 404；禁用不会自动清理既有关系，其他用户仍可删除好友 / 取消关注 / 拉黑）；但禁用账户在 `AuthUser` 认证层即被拒绝（会话吊销），**无法登录，也无法拉黑别人或执行任何关注 / 好友操作**。禁用账户作为被拉黑方时同样看不到拉黑事实。
 5. **并发**：所有涉及关注 / 好友 pair 的写操作（关注、取关、申请、接受、拒绝、撤销、拉黑、解除）在事务内先获取 pair 级 advisory lock（如 `pg_advisory_xact_lock(hashtextextended(pair_key, 0))`，`pair_key = user_a || ':' || user_b`），再读状态并写入；`user_follows` 主键与好友表 `UNIQUE (user_a, user_b)` 作为最终兜底。并发互发好友申请最终收敛为 `accepted`；取消关注与接受好友并发时只有先拿到锁的一方生效——若好友已先成立，取关返回 409，若取关先完成，随后接受会补齐互关，不会留下「好友但未互关」或「accepted 但缺少关注」的脏数据（集成测试覆盖）。
 6. **不变量校验**：`friend_relationships.status = 'accepted'` 必须同时存在两条 `user_follows` 记录；由上述事务与锁维护，不额外加跨表触发器（保持应用层逻辑清晰，测试覆盖）。
 7. **拒绝冷却 24 小时**：用 `declined.responded_at` 计算剩余时间，由服务端生成 `Retry-After`；客户端不传时间。
@@ -241,7 +242,7 @@ CREATE TABLE IF NOT EXISTS friend_settings (
 | `POST` | `/api/friends/requests/{id}/decline` | 仅 `addressee == me && status == pending`；置 `declined`、`responded_at = now`、清空附言；返回 `{ ok: true }` |
 | `DELETE` | `/api/friends/requests/{id}` | 仅 `requester == me && status == pending`，删除关系行；返回 `{ ok: true }` |
 | `DELETE` | `/api/friends/{uid}` | 仅 `status == accepted`，删除好友关系行（保留双方关注）；返回 `{ ok: true }` |
-| `PUT` | `/api/friends/blocks/{uid}` | 拉黑：无关系则插入 `blocked`；已有关系转 `blocked`；同一事务删除双向关注；若已被对方拉黑则保持原拉黑方不变；幂等返回 `{ ok: true }` |
+| `PUT` | `/api/friends/blocks/{uid}` | 拉黑：自己 400，目标不存在 404，**目标为 `disabled` 允许拉黑**；无关系则插入 `blocked`，已有关系转 `blocked`；同一事务删除双向关注；若已被对方拉黑则保持原拉黑方不变；幂等返回 `{ ok: true }` |
 | `DELETE` | `/api/friends/blocks/{uid}` | 仅 `status == blocked && requester_id == me` 才删除关系行；其他 404；返回 `{ ok: true }` |
 | `PATCH` | `/api/friends/settings` | `{ "request_policy": "everyone" \| "nobody" }`；UPSERT `friend_settings`；返回 `{ request_policy }` |
 
@@ -293,6 +294,7 @@ CREATE TABLE IF NOT EXISTS friend_settings (
   - 反向 pending 自动接受 + 补齐互关；双向并发发送收敛为 `accepted`；
   - 好友状态下取消关注 → 409「已是好友，请先删除好友」，好友与双向关注均保持不变；删除好友 → 保留互关；删除后再取消关注 → 成功且仅删除自己的关注、对方关注保留；
   - 拉黑（无关系 / pending / accepted / declined 四种来源）删除双向关注与好友关系；被拉黑方 status 隐藏；再次拉黑不覆盖原拉黑方；仅拉黑方可解除；解除后不恢复关注 / 好友；
+  - 禁用账户可被正常用户拉黑并解除；禁用账户调用拉黑 / 取关 / 好友接口被 `AuthUser` 拒绝（403），不会产生任何关系变更；
   - 目标无 `friend:manage` / `disabled` / `request_policy = nobody` 拒绝申请；修改隐私设置生效；
   - 注销账户级联清理关注 / 好友 / 设置；接口与审计无邮箱 / 附言泄露。
 - **单元测试**：pair 规范化顺序、pair 锁 key 一致性、状态迁移规则、游标编解码、附言长度校验。
