@@ -10,7 +10,9 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::common::{decode_time_cursor, encode_time_cursor, parse_page_limit, parse_uuid_field};
+use super::common::{
+    encode_time_cursor, parse_page_limit, parse_time_cursor, parse_uuid_field, user_has_permission,
+};
 use super::posts::check_content_limit;
 use crate::auth::AuthUser;
 use crate::content;
@@ -50,13 +52,6 @@ pub struct CreateRequestBody {
 #[derive(Debug, Deserialize)]
 pub struct UpdateSettingsBody {
     pub request_policy: String,
-}
-
-fn parse_cursor(raw: Option<&str>) -> ApiResult<Option<(String, String)>> {
-    raw.map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(decode_time_cursor)
-        .transpose()
 }
 
 fn cursor_ref(cursor: &Option<(String, String)>) -> Option<(&str, &str)> {
@@ -114,18 +109,7 @@ async fn ensure_request_target(state: &AppState, target_id: &str) -> ApiResult<U
     if target.account_status().is_disabled() {
         return Err(request_unavailable());
     }
-    let Some(snapshot) = repo::authorization_snapshot(&state.db, target_id).await? else {
-        return Err(request_unavailable());
-    };
-    let effective = permissions::effective_permissions(
-        &snapshot.role_permissions,
-        &snapshot.allows,
-        &snapshot.denies,
-    );
-    if !effective
-        .iter()
-        .any(|permission| permission == permissions::FRIEND_MANAGE)
-    {
+    if !user_has_permission(state, target_id, permissions::FRIEND_MANAGE).await? {
         return Err(request_unavailable());
     }
     if repo::request_policy(&state.db, target_id).await? == "nobody" {
@@ -158,7 +142,7 @@ pub async fn list_friends(
 ) -> ApiResult<Json<Value>> {
     user.require(permissions::FRIEND_MANAGE)?;
     let limit = parse_page_limit(query.limit.as_deref())?;
-    let cursor = parse_cursor(query.cursor.as_deref())?;
+    let cursor = parse_time_cursor(query.cursor.as_deref())?;
     let mut rows = repo::list_friends(&state.db, &user.id, cursor_ref(&cursor), limit + 1).await?;
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);
@@ -204,7 +188,7 @@ pub async fn list_friend_requests(
         }
     };
     let limit = parse_page_limit(query.limit.as_deref())?;
-    let cursor = parse_cursor(query.cursor.as_deref())?;
+    let cursor = parse_time_cursor(query.cursor.as_deref())?;
     let mut rows = repo::list_requests(
         &state.db,
         &user.id,
@@ -243,7 +227,7 @@ pub async fn list_friend_blocks(
 ) -> ApiResult<Json<Value>> {
     user.require(permissions::FRIEND_MANAGE)?;
     let limit = parse_page_limit(query.limit.as_deref())?;
-    let cursor = parse_cursor(query.cursor.as_deref())?;
+    let cursor = parse_time_cursor(query.cursor.as_deref())?;
     let mut rows = repo::list_blocks(&state.db, &user.id, cursor_ref(&cursor), limit + 1).await?;
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);

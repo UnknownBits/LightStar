@@ -50,11 +50,9 @@ const postsLoading = ref(false)
 
 const refreshing = ref(false)
 const status = ref<StatusPickerStatus>('online')
-const statusHint = ref('')
 const idCopied = ref(false)
 
 let requestSeq = 0
-let statusHintTimer: ReturnType<typeof setTimeout> | undefined
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
 /** `/user` 看自己，`/user/:uid` 看指定用户。 */
@@ -213,12 +211,6 @@ function onStatusChange(next: StatusPickerStatus) {
       /* 忽略隐私模式下的写入失败 */
     }
   }
-  statusHint.value = `在线状态已更新为「${STATUS_PICKER_LABELS[next]}」`
-  if (statusHintTimer) clearTimeout(statusHintTimer)
-  statusHintTimer = setTimeout(() => {
-    statusHint.value = ''
-    statusHintTimer = undefined
-  }, 2600)
 }
 
 async function copyUserId() {
@@ -258,7 +250,6 @@ async function loadPostsFor(id: string, seq: number) {
 async function loadPage() {
   const id = uid.value
   const seq = ++requestSeq
-  statusHint.value = ''
   idCopied.value = false
 
   if (!id) {
@@ -328,7 +319,6 @@ watch(
 
 onBeforeUnmount(() => {
   requestSeq += 1
-  if (statusHintTimer) clearTimeout(statusHintTimer)
   if (copiedTimer) clearTimeout(copiedTimer)
 })
 </script>
@@ -521,10 +511,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="profile-hero__main">
-            <div class="profile-hero__eyebrow">
-              <span class="profile-hero__eyebrow-dot" aria-hidden="true" />
-              {{ isSelf ? '个人名片' : '社区成员' }}
-            </div>
             <div class="profile-hero__title-row">
               <h2>{{ displayName }}</h2>
               <UBadge :tone="isSelf ? 'accent' : 'neutral'">{{ roleLabel }}</UBadge>
@@ -555,16 +541,6 @@ onBeforeUnmount(() => {
                 最近登录 {{ formatRelative(profile.last_login_at) }}
               </span>
             </div>
-
-            <p
-              v-if="isSelf"
-              class="profile-hero__hint"
-              :class="{ 'profile-hero__hint--active': Boolean(statusHint) }"
-              role="status"
-              aria-live="polite"
-            >
-              {{ statusHint || '点击头像右上角状态圆点切换状态，仅保存在当前浏览器。' }}
-            </p>
 
             <div class="profile-hero__actions">
               <template v-if="isSelf">
@@ -910,25 +886,6 @@ onBeforeUnmount(() => {
   padding: 6px 0;
 }
 
-.profile-hero__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  line-height: 1.4;
-}
-
-.profile-hero__eyebrow-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-10);
-}
-
 .profile-hero__title-row {
   display: flex;
   flex-wrap: wrap;
@@ -989,20 +946,6 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: var(--accent);
   opacity: 0.75;
-}
-
-.profile-hero__hint {
-  margin: 0;
-  max-width: 520px;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.6;
-  transition: color 0.2s ease;
-}
-
-.profile-hero__hint--active {
-  color: var(--success);
-  font-weight: 600;
 }
 
 .profile-hero__actions {

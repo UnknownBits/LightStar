@@ -1,7 +1,7 @@
 import type { PostStatus } from '@/api'
 import type { BadgeTone } from '@/utils/ui'
 
-export const POST_STATUS_LABELS: Record<PostStatus, string> = {
+const POST_STATUS_LABELS: Record<PostStatus, string> = {
   published: '已发布',
   hidden: '已隐藏',
   deleted: '已删除',

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::common::{audit_best_effort, parse_uuid_field};
+use super::common::{audit_best_effort, parse_uuid_field, valid_cursor_time};
 use crate::auth::{AuthUser, OptionalAuthUser};
 use crate::content;
 use crate::content_limit;
@@ -181,55 +181,6 @@ fn encode_cursor(cursor: &repo::PostCursor) -> String {
 
 fn invalid_cursor() -> ApiError {
     ApiError::bad_request("分页游标无效")
-}
-
-fn valid_cursor_time(value: &str) -> bool {
-    // 期望格式：YYYY-MM-DDTHH:MM:SS.ffffffZ（27 个 ASCII 字符）
-    if value.len() != 27 {
-        return false;
-    }
-    let bytes = value.as_bytes();
-    for (index, ch) in bytes.iter().enumerate() {
-        let ok = match index {
-            4 | 7 => *ch == b'-',
-            10 => *ch == b'T',
-            13 | 16 => *ch == b':',
-            19 => *ch == b'.',
-            26 => *ch == b'Z',
-            _ => ch.is_ascii_digit(),
-        };
-        if !ok {
-            return false;
-        }
-    }
-    let parse = |range: std::ops::Range<usize>| value[range].parse::<u32>().ok();
-    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
-        parse(0..4),
-        parse(5..7),
-        parse(8..10),
-        parse(11..13),
-        parse(14..16),
-        parse(17..19),
-    ) else {
-        return false;
-    };
-    if year == 0 || hour > 23 || minute > 59 || second > 59 {
-        return false;
-    }
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        _ => return false,
-    };
-    day >= 1 && day <= max_day
 }
 
 fn decode_cursor(raw: &str) -> ApiResult<repo::PostCursor> {

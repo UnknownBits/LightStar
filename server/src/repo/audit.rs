@@ -25,8 +25,8 @@ pub const AUDIT_POST_COMMENT_MODERATED: &str = "post_comment_moderated";
 pub const AUDIT_POST_CATEGORY_MANAGED: &str = "post_category_managed";
 /// 管理端修改第三方登录（OAuth）配置；详情不含客户端密钥。
 pub const AUDIT_OAUTH_SETTINGS_UPDATED: &str = "oauth_settings_updated";
-/// 由 `0005_account_status_audit.sql` 的触发器写入；当前仅测试与前端按事件名引用。
-#[allow(dead_code)]
+/// 由 `0005_account_status_audit.sql` 的触发器写入；Rust 侧仅测试引用。
+#[cfg(test)]
 pub const AUDIT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";
 
 /// 在当前事务内设置状态变更触发器要读取的审计上下文。

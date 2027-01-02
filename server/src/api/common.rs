@@ -32,7 +32,7 @@ fn invalid_time_cursor() -> ApiError {
     ApiError::bad_request("分页游标无效")
 }
 
-fn valid_cursor_time(value: &str) -> bool {
+pub(super) fn valid_cursor_time(value: &str) -> bool {
     if value.len() != 27 {
         return false;
     }
@@ -103,6 +103,14 @@ pub(super) fn decode_time_cursor(raw: &str) -> ApiResult<(String, String)> {
     Ok((time.to_string(), id))
 }
 
+/// 解析可选的社交列表游标参数（空值视为未提供）。
+pub(super) fn parse_time_cursor(raw: Option<&str>) -> ApiResult<Option<(String, String)>> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(decode_time_cursor)
+        .transpose()
+}
+
 pub(super) fn parse_uuid_field(raw: &str, field: &str) -> ApiResult<String> {
     let trimmed = raw.trim();
     uuid::Uuid::parse_str(trimmed)
@@ -160,6 +168,16 @@ async fn authorization_of(state: &AppState, user_id: &str) -> ApiResult<(Role, V
         &snapshot.denies,
     );
     Ok((role, permissions))
+}
+
+/// 判断用户当前是否具备某项有效权限。
+pub(super) async fn user_has_permission(
+    state: &AppState,
+    user_id: &str,
+    permission: &str,
+) -> ApiResult<bool> {
+    let (_, permissions) = authorization_of(state, user_id).await?;
+    Ok(permissions.iter().any(|granted| granted == permission))
 }
 
 pub(super) async fn build_session(state: &AppState, user: UserRow) -> ApiResult<SessionResponse> {

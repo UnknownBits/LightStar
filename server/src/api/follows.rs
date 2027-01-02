@@ -10,7 +10,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::common::{decode_time_cursor, encode_time_cursor, parse_page_limit, parse_uuid_field};
+use super::common::{encode_time_cursor, parse_page_limit, parse_time_cursor, parse_uuid_field};
 use super::posts::check_content_limit;
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
@@ -28,13 +28,6 @@ fn unavailable() -> ApiError {
 pub struct FollowListQuery {
     pub limit: Option<String>,
     pub cursor: Option<String>,
-}
-
-fn parse_cursor(raw: Option<&str>) -> ApiResult<Option<(String, String)>> {
-    raw.map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(decode_time_cursor)
-        .transpose()
 }
 
 /// 关注用户；幂等。
@@ -137,7 +130,7 @@ pub async fn list_followers(
         return Err(ApiError::not_found("用户不存在"));
     }
     let limit = parse_page_limit(query.limit.as_deref())?;
-    let cursor = parse_cursor(query.cursor.as_deref())?;
+    let cursor = parse_time_cursor(query.cursor.as_deref())?;
     let cursor_ref = cursor
         .as_ref()
         .map(|(time, id)| (time.as_str(), id.as_str()));
@@ -157,7 +150,7 @@ pub async fn list_following(
         return Err(ApiError::not_found("用户不存在"));
     }
     let limit = parse_page_limit(query.limit.as_deref())?;
-    let cursor = parse_cursor(query.cursor.as_deref())?;
+    let cursor = parse_time_cursor(query.cursor.as_deref())?;
     let cursor_ref = cursor
         .as_ref()
         .map(|(time, id)| (time.as_str(), id.as_str()));

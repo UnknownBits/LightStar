@@ -22,7 +22,6 @@ import type {
   ShareInviteLocale,
   ShareInviteMember,
   ShareInviteRole,
-  ShareInviteTone,
 } from '@/utils/ui'
 
 type InviteRole = Exclude<ShareInviteRole, 'Owner'>
@@ -438,12 +437,6 @@ function setReveal(progress: number, inline = true) {
   }
 }
 
-function setCompactVisibility(visible: boolean) {
-  const el = compactRef.value
-  if (!el) return
-  el.style.visibility = visible ? 'visible' : 'hidden'
-}
-
 function setPanelVisibility(visible: boolean) {
   const el = panelRef.value
   if (!el) return
@@ -849,21 +842,6 @@ function selectRole(nextRole: InviteRole) {
   role.value = nextRole
   // 标签创建时已记录所选权限；此处仅更新后续邀请的默认权限。
   closeMenu(true)
-}
-
-function onRoleButtonPointerDown() {
-  if (reducedMotion.value) return
-  const button = roleButtonRef.value
-  if (!button) return
-  button.style.transform = 'scale(0.97)'
-  button.style.transition = 'transform 0.12s ease-out'
-}
-
-function onWindowPointerUp() {
-  const button = roleButtonRef.value
-  if (!button) return
-  button.style.transition = 'transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1)'
-  button.style.transform = 'scale(1)'
 }
 
 /* ------------------------------ 模拟邀请 ------------------------------ */
@@ -1280,7 +1258,6 @@ onBeforeUnmount(() => {
               :disabled="sending"
               @click="menuOpen ? closeMenu() : openMenu()"
               @keydown="onRoleButtonKeydown"
-              @pointerdown="onRoleButtonPointerDown"
             >
               <span>{{ roleLabel(role) }}</span>
               <svg :class="bem('chevrons')" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

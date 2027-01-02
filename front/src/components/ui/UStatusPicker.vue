@@ -459,10 +459,6 @@ function onOrbClick(key: StatusPickerStatus) {
   closePicker(key)
 }
 
-function onShellLeave() {
-  if (isOpen.value) updateTooltipTarget(null)
-}
-
 function onResize() {
   renderFrame()
 }

@@ -35,7 +35,7 @@ import {
 /** 组件示例页中控制台面板共享的模拟场景。 */
 export type ConsoleScenario = 'data' | 'loading' | 'empty' | 'error'
 
-export interface ExampleOverviewUser {
+interface ExampleOverviewUser {
   id: string
   display_name: string
   email?: string | null
@@ -47,7 +47,6 @@ export interface ExampleOverviewUser {
 }
 
 const HOUR = 60 * 60 * 1000
-const DAY = 24 * HOUR
 const NOW = Date.now()
 
 function isoHoursAgo(hours: number): string {
@@ -179,7 +178,7 @@ const categoryEvents: PostCategory = {
   can_post: false,
 }
 
-export const DEMO_CATEGORIES: PostCategory[] = [
+const DEMO_CATEGORIES: PostCategory[] = [
   categoryAnnouncement,
   categoryChat,
   categoryGuide,
@@ -267,7 +266,7 @@ export const DEMO_POST_DELETED: PostSummary = {
   last_activity_at: isoDaysAgo(2),
 }
 
-export const DEMO_POST_FEATURED: PostSummary = {
+const DEMO_POST_FEATURED: PostSummary = {
   id: postId(5),
   title: '春季建筑大赛作品征集',
   excerpt: '展示你的建筑作品，赢取社区徽章与专属称号。',
@@ -367,9 +366,9 @@ const DEMO_AUDIT_ENTRIES: AuditLogEntry[] = [
   }),
 ]
 
-export const DEMO_AUDIT_LOGS: AuditLogEntry[] = DEMO_AUDIT_ENTRIES
+const DEMO_AUDIT_LOGS: AuditLogEntry[] = DEMO_AUDIT_ENTRIES
 
-export const DEMO_MAIL_SETTINGS: MailSettingsView = {
+const DEMO_MAIL_SETTINGS: MailSettingsView = {
   provider: 'smtp',
   enabled: true,
   from_name: 'LightStar 社区',
@@ -401,7 +400,7 @@ function unconfiguredMailSettings(): MailSettingsView {
   }
 }
 
-export const DEMO_OAUTH_SETTINGS: OAuthProviderSettingsView = {
+const DEMO_OAUTH_SETTINGS: OAuthProviderSettingsView = {
   provider: 'microsoft',
   enabled: true,
   client_id: '11111111-2222-4333-8444-555555555555',
