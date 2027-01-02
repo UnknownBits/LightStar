@@ -548,7 +548,12 @@ onBeforeUnmount(() => {
               <span v-if="profile.created_at" class="profile-chip">
                 加入于 {{ formatDateOnly(profile.created_at) }}
               </span>
-              <span class="profile-chip">最近活跃 {{ formatRelative(profile.last_login_at) }}</span>
+              <span
+                class="profile-chip"
+                :title="profile.last_login_at ? formatDateTime(profile.last_login_at) : undefined"
+              >
+                最近登录 {{ formatRelative(profile.last_login_at) }}
+              </span>
             </div>
 
             <p
