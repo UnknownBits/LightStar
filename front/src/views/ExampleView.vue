@@ -21,6 +21,7 @@ import UModal from '@/components/ui/UModal.vue'
 import UProgress from '@/components/ui/UProgress.vue'
 import USegmented from '@/components/ui/USegmented.vue'
 import USelect from '@/components/ui/USelect.vue'
+import UShareInvite from '@/components/ui/UShareInvite.vue'
 import UStatistic from '@/components/ui/UStatistic.vue'
 import USwitch from '@/components/ui/USwitch.vue'
 import UTable from '@/components/ui/UTable.vue'
@@ -49,7 +50,12 @@ import {
   installExampleApiMock,
   type ConsoleScenario,
 } from '@/dev/example-fixtures'
-import type { BadgeTone, FloatingMenuItem } from '@/utils/ui'
+import type {
+  BadgeTone,
+  FloatingMenuItem,
+  ShareInviteLocale,
+  ShareInviteMember,
+} from '@/utils/ui'
 
 /* ------------------------------ 导航与布局 ------------------------------ */
 
@@ -76,6 +82,7 @@ const tocGroups = [
       { id: 'example-u-progress', label: 'UProgress' },
       { id: 'example-u-segmented', label: 'USegmented' },
       { id: 'example-u-select', label: 'USelect' },
+      { id: 'example-u-share-invite', label: 'UShareInvite' },
       { id: 'example-u-statistic', label: 'UStatistic' },
       { id: 'example-u-switch', label: 'USwitch' },
       { id: 'example-u-table', label: 'UTable' },
@@ -146,6 +153,44 @@ const floatingMenuItems: FloatingMenuItem[] = [
 ]
 function onFloatingMenuSelect(item: FloatingMenuItem) {
   floatingMenuLastAction.value = `${item.label}（${item.value}）`
+}
+
+const shareInviteLocale = ref<ShareInviteLocale>('en')
+const shareInviteReducedMotion = ref(false)
+const shareInviteEvents = ref('尚未触发事件')
+const shareInviteKey = ref(0)
+
+const shareInviteMembers: ShareInviteMember[] = [
+  { name: 'Ava Chen', initials: 'AC', role: 'Owner', tone: 'sand', email: 'ava.chen@example.com' },
+  {
+    name: 'Marco Rossi',
+    initials: 'MR',
+    role: 'Editor',
+    tone: 'sage',
+    email: 'marco.rossi@example.com',
+  },
+  { name: 'Lena Park', initials: 'LP', role: 'Viewer', tone: 'lilac', email: 'lena.park@example.com' },
+]
+
+function onShareInviteOpen() {
+  shareInviteEvents.value = 'open：面板已展开'
+}
+
+function onShareInviteClose() {
+  shareInviteEvents.value = 'close：面板已收起'
+}
+
+function onShareInviteInvite(members: ShareInviteMember[]) {
+  shareInviteEvents.value = `invite：本地模拟添加 ${members.map((member) => member.name).join('、')}`
+}
+
+function onShareInviteCopied(url: string) {
+  shareInviteEvents.value = `copied：已写入 ${url}`
+}
+
+function resetShareInvite() {
+  shareInviteKey.value += 1
+  shareInviteEvents.value = '已重置演示'
 }
 
 const buttonLoading = ref(false)
@@ -568,7 +613,7 @@ function handleRefresh(key: OverviewEventKey) {
     <section class="example-group" aria-label="通用 UI 组件示例">
       <header class="example-group__head">
         <h2>通用 UI</h2>
-        <span>front/src/components/ui · 24 个组件</span>
+        <span>front/src/components/ui · 25 个组件</span>
       </header>
 
       <div class="example-grid">
@@ -1427,6 +1472,47 @@ function handleRefresh(key: OverviewEventKey) {
         </ExampleBlock>
 
         <ExampleBlock
+          id="example-u-share-invite"
+          title="UShareInvite"
+          path="components/ui/UShareInvite.vue"
+          wide
+          description="分享邀请面板：展开 / 收起阻尼弹簧形变，同一标题按钮在标题胶囊与深色 Share 按钮间移动缩放；支持邮箱标签批量粘贴、Editor / Viewer 权限弹层、本地模拟邀请与复制链接反馈，以及 en / zh 与 reduced-motion。"
+        >
+          <div class="variant-stack">
+            <div class="demo-share-toolbar">
+              <USegmented
+                v-model="shareInviteLocale"
+                :options="[
+                  { value: 'en', label: 'English' },
+                  { value: 'zh', label: '中文' },
+                ]"
+              />
+              <USwitch
+                v-model="shareInviteReducedMotion"
+                checked-label="减少动态效果：开"
+                unchecked-label="减少动态效果：关"
+              />
+              <UButton outline @click="resetShareInvite">重置演示</UButton>
+              <span class="demo-note">{{ shareInviteEvents }}</span>
+            </div>
+            <UShareInvite
+              :key="shareInviteKey"
+              :locale="shareInviteLocale"
+              :reduced-motion="shareInviteReducedMotion"
+              :members="shareInviteMembers"
+              :height="500"
+              @open="onShareInviteOpen"
+              @close="onShareInviteClose"
+              @invite="onShareInviteInvite"
+              @copied="onShareInviteCopied"
+            />
+            <p class="demo-note">
+              演示仅在本地生效，不会发送邮件或真实权限请求；邀请成员后收起可见叠加头像与 +N 计数，复制链接会写入带 hash=q4-plan 的当前页面地址。
+            </p>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
           id="example-u-statistic"
           title="UStatistic"
           path="components/ui/UStatistic.vue"
@@ -2175,6 +2261,15 @@ function handleRefresh(key: OverviewEventKey) {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.6;
+}
+
+/* ---------------------------- UShareInvite ---------------------------- */
+
+.demo-share-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
 }
 
 /* ------------------------------ UField ------------------------------ */
