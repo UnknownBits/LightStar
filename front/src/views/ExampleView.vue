@@ -13,6 +13,7 @@ import UDivider from '@/components/ui/UDivider.vue'
 import UDrawer from '@/components/ui/UDrawer.vue'
 import UEmptyState from '@/components/ui/UEmptyState.vue'
 import UField from '@/components/ui/UField.vue'
+import UFloatingMenu from '@/components/ui/UFloatingMenu.vue'
 import UInput from '@/components/ui/UInput.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
@@ -47,7 +48,7 @@ import {
   installExampleApiMock,
   type ConsoleScenario,
 } from '@/dev/example-fixtures'
-import type { BadgeTone } from '@/utils/ui'
+import type { BadgeTone, FloatingMenuItem } from '@/utils/ui'
 
 /* ------------------------------ 导航与布局 ------------------------------ */
 
@@ -66,6 +67,7 @@ const tocGroups = [
       { id: 'example-u-drawer', label: 'UDrawer' },
       { id: 'example-u-empty-state', label: 'UEmptyState' },
       { id: 'example-u-field', label: 'UField' },
+      { id: 'example-u-floating-menu', label: 'UFloatingMenu' },
       { id: 'example-u-input', label: 'UInput' },
       { id: 'example-u-link', label: 'ULink' },
       { id: 'example-u-loading', label: 'ULoading' },
@@ -129,6 +131,19 @@ const scenarioLabel = computed(
 const buttonClicks = ref(0)
 function recordButtonClick() {
   buttonClicks.value += 1
+}
+
+const floatingMenuOpen = ref(false)
+const floatingMenuLastAction = ref('尚未选择')
+const floatingMenuItems: FloatingMenuItem[] = [
+  { value: 'new-post', label: '发布新帖', icon: '✍️' },
+  { value: 'search', label: '搜索社区', icon: '🔍' },
+  { value: 'messages', label: '消息通知', icon: '🔔', disabled: true },
+  { value: 'settings', label: '账户设置', icon: '⚙️' },
+  { value: 'logout', label: '退出登录', icon: '🚪', danger: true },
+]
+function onFloatingMenuSelect(item: FloatingMenuItem) {
+  floatingMenuLastAction.value = `${item.label}（${item.value}）`
 }
 
 const buttonLoading = ref(false)
@@ -551,7 +566,7 @@ function handleRefresh(key: OverviewEventKey) {
     <section class="example-group" aria-label="通用 UI 组件示例">
       <header class="example-group__head">
         <h2>通用 UI</h2>
-        <span>front/src/components/ui · 23 个组件</span>
+        <span>front/src/components/ui · 24 个组件</span>
       </header>
 
       <div class="example-grid">
@@ -1069,6 +1084,34 @@ function handleRefresh(key: OverviewEventKey) {
                 </template>
               </UEmptyState>
             </div>
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-floating-menu"
+          title="UFloatingMenu"
+          path="components/ui/UFloatingMenu.vue"
+          description="悬浮展开菜单：圆形按钮点击后展开操作列表，支持图标、危险项、禁用项、四角定位、v-model 与键盘操作（方向键 / Home / End / Esc）。"
+        >
+          <div class="variant-stack">
+            <div class="demo-floating-stage">
+              <div class="demo-floating-stage__hint">
+                <strong>悬浮操作菜单</strong>
+                <span>点击右下角按钮展开，点击空白处或按 Esc 收起。</span>
+              </div>
+              <UFloatingMenu
+                v-model="floatingMenuOpen"
+                :items="floatingMenuItems"
+                :fixed="false"
+                position="bottom-right"
+                :offset="20"
+                label="社区快捷操作"
+                @select="onFloatingMenuSelect"
+              />
+            </div>
+            <p class="demo-note">
+              菜单状态：{{ floatingMenuOpen ? '已展开' : '已收起' }} · 最近选择：{{ floatingMenuLastAction }}
+            </p>
           </div>
         </ExampleBlock>
 
@@ -2086,6 +2129,39 @@ function handleRefresh(key: OverviewEventKey) {
 .demo-card-head p {
   color: var(--text-muted);
   font-size: 11px;
+}
+
+/* -------------------------- UFloatingMenu -------------------------- */
+
+.demo-floating-stage {
+  position: relative;
+  min-height: 390px;
+  overflow: hidden;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 18% 18%, var(--accent-10), transparent 55%),
+    rgba(148, 163, 184, 0.04);
+}
+
+.demo-floating-stage__hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 240px;
+  padding: 16px 18px;
+}
+
+.demo-floating-stage__hint strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.demo-floating-stage__hint span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 /* ------------------------------ UField ------------------------------ */
