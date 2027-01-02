@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import MenuItem from '@/components/layout/MenuItem.vue'
+import BarItem from '@/components/layout/BarItem.vue'
 import Bar from '@/components/layout/Bar.vue'
 import SiteFooter from '@/components/layout/SiteFooter.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -24,17 +24,17 @@ watch(
 
 <template>
   <Bar title="LightStar">
-    <menu-item link="/">主页</menu-item>
-    <menu-item link="/posts">帖子</menu-item>
-    <menu-item v-if="auth.isAuthenticated && auth.can('friend:manage')" link="/friends">
+    <bar-item link="/">主页</bar-item>
+    <bar-item link="/posts">帖子</bar-item>
+    <bar-item v-if="auth.isAuthenticated && auth.can('friend:manage')" link="/friends">
       好友
       <span v-if="friends.incomingCount > 0" class="nav-badge">{{ friends.incomingCount }}</span>
-    </menu-item>
-    <menu-item v-if="!auth.isAuthenticated" link="/auth/login">登录</menu-item>
-    <menu-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</menu-item>
-    <menu-item v-if="auth.isAuthenticated" link="/user">我的主页</menu-item>
-    <menu-item v-if="auth.isAuthenticated" link="/account">账户</menu-item>
-    <menu-item v-if="auth.isAuthenticated" link="/console" variant="pill">控制台</menu-item>
+    </bar-item>
+    <bar-item v-if="!auth.isAuthenticated" link="/auth/login">登录</bar-item>
+    <bar-item v-if="!auth.isAuthenticated" link="/register" variant="pill">注册</bar-item>
+    <bar-item v-if="auth.isAuthenticated" link="/user">我的主页</bar-item>
+    <bar-item v-if="auth.isAuthenticated" link="/account">账户</bar-item>
+    <bar-item v-if="auth.isAuthenticated" link="/console" variant="pill">控制台</bar-item>
   </Bar>
 
   <main

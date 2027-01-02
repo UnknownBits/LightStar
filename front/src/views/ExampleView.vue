@@ -28,7 +28,7 @@ import USwitch from '@/components/ui/USwitch.vue'
 import UTable from '@/components/ui/UTable.vue'
 import UTextarea from '@/components/ui/UTextarea.vue'
 import Bar from '@/components/layout/Bar.vue'
-import MenuItem from '@/components/layout/MenuItem.vue'
+import BarItem from '@/components/layout/BarItem.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import PostCard from '@/components/posts/PostCard.vue'
 import MarkdownContent from '@/components/posts/MarkdownContent.vue'
@@ -1747,9 +1747,9 @@ function handleRefresh(key: OverviewEventKey) {
         >
           <div class="demo-bar-frame">
             <Bar title="LightStar">
-              <MenuItem link="/example">组件</MenuItem>
-              <MenuItem link="/posts">帖子</MenuItem>
-              <MenuItem link="/account" variant="pill">账户</MenuItem>
+              <BarItem link="/example">组件</BarItem>
+              <BarItem link="/posts">帖子</BarItem>
+              <BarItem link="/account" variant="pill">账户</BarItem>
             </Bar>
           </div>
         </ExampleBlock>
@@ -1764,15 +1764,15 @@ function handleRefresh(key: OverviewEventKey) {
             <div class="variant-row">
               <span class="variant-label">variant=&quot;text&quot;（active / 默认）</span>
               <div class="variant-demo">
-                <MenuItem link="/example">组件（active）</MenuItem>
-                <MenuItem link="/posts">帖子</MenuItem>
+                <BarItem link="/example">组件（active）</BarItem>
+                <BarItem link="/posts">帖子</BarItem>
               </div>
             </div>
             <div class="variant-row">
               <span class="variant-label">variant=&quot;pill&quot;（active / 默认）</span>
               <div class="variant-demo">
-                <MenuItem link="/example" variant="pill">组件（active）</MenuItem>
-                <MenuItem link="/posts" variant="pill">帖子</MenuItem>
+                <BarItem link="/example" variant="pill">组件（active）</BarItem>
+                <BarItem link="/posts" variant="pill">帖子</BarItem>
               </div>
             </div>
           </div>
