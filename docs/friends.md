@@ -78,8 +78,8 @@
 关注写操作规则：
 
 - 关注自己 → 400；目标不存在 → 404；目标已禁用或任一方向存在 `blocked` → 403 `follow_unavailable`。
-- `POST /api/follows/{uid}` 幂等：已关注返回 200；在事务内 `INSERT ... ON CONFLICT DO NOTHING`。
-- `DELETE /api/follows/{uid}`：在 pair 事务锁内检查双方关系；若当前是 `accepted` 好友，返回 409（「已是好友，请先删除好友」）且不修改任何数据；否则删除 `me → uid` 的关注记录，本就没有关注时幂等返回 `{ ok: true }`。
+- `POST /api/user/follows/{uid}` 幂等：已关注返回 200；在事务内 `INSERT ... ON CONFLICT DO NOTHING`。
+- `DELETE /api/user/follows/{uid}`：在 pair 事务锁内检查双方关系；若当前是 `accepted` 好友，返回 409（「已是好友，请先删除好友」）且不修改任何数据；否则删除 `me → uid` 的关注记录，本就没有关注时幂等返回 `{ ok: true }`。
 - 拉黑同一事务内删除双向关注记录（`DELETE FROM user_follows WHERE (follower_id = A AND followee_id = B) OR ...`），解除拉黑不恢复关注。
 
 ### 好友关系状态
@@ -206,9 +206,9 @@ CREATE TABLE IF NOT EXISTS friend_settings (
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/follows/{uid}` | 关注 `{uid}`；幂等；自己 400；目标不存在 404；禁用 / 被拉黑 403 `follow_unavailable`；限流 429 |
-| `DELETE` | `/api/follows/{uid}` | 取消关注；若当前是 `accepted` 好友，返回 409（「已是好友，请先删除好友」）且不改动数据；否则幂等删除 `me → uid` 关注，返回 `{ ok: true }` |
-| `GET` | `/api/follows/status/{uid}` | `{ following, followed_by, mutual }`；被对方拉黑时三者均为 `false`；自己可返回全 `false` |
+| `POST` | `/api/user/follows/{uid}` | 关注 `{uid}`；幂等；自己 400；目标不存在 404；禁用 / 被拉黑 403 `follow_unavailable`；限流 429 |
+| `DELETE` | `/api/user/follows/{uid}` | 取消关注；若当前是 `accepted` 好友，返回 409（「已是好友，请先删除好友」）且不改动数据；否则幂等删除 `me → uid` 关注，返回 `{ ok: true }` |
+| `GET` | `/api/user/follows/status/{uid}` | `{ following, followed_by, mutual }`；被对方拉黑时三者均为 `false`；自己可返回全 `false` |
 | `GET` | `/api/users/{uid}/followers?limit=&cursor=` | 目标用户的粉丝列表，`{ users: [{ id, display_name }], next_cursor }`；默认 30、最大 100 |
 | `GET` | `/api/users/{uid}/following?limit=&cursor=` | 目标用户的关注列表，同上 |
 | `GET` | `/api/users/{uid}` | 在现有公开资料上新增 `followers_count` / `following_count`；仍不含邮箱等敏感字段 |
@@ -251,7 +251,7 @@ CREATE TABLE IF NOT EXISTS friend_settings (
 ### 实现落点
 
 - 迁移：`server/migrations/0010_follows_friends.sql`。
-- 新文件：`server/src/repo/follows.rs`、`server/src/api/follows.rs`、`server/src/repo/friends.rs`、`server/src/api/friends.rs`。
+- 新文件：`server/src/repo/follows.rs`、`server/src/api/user/follows.rs`、`server/src/repo/friends.rs`、`server/src/api/friends.rs`。
 - 修改：`permissions.rs`（`FRIEND_MANAGE`）、`api/mod.rs`、`routes.rs`、`repo/users.rs`（主页统计）、`repo/posts.rs` / `api/posts.rs`（`feed=following` 分支，或新增专用查询函数）；**不修改** `repo/audit.rs`，普通社交操作不写安全审计。
 - 所有 pair 写事务复用 `repo/friends.rs` 内的 pair 锁 helper；`follows` 写操作也共用同一 pair 锁，确保取关 / 接受 / 拉黑并发安全。
 
@@ -269,14 +269,14 @@ CREATE TABLE IF NOT EXISTS friend_settings (
     - 好友按钮（具备 `friend:manage` 时显示）：`none` → 「加好友」（互相关注时可文案提示「互相关注，添加好友」）；`incoming_pending` → 接受 / 拒绝；`outgoing_pending` → 已发送 / 撤回；`friends` → 已是好友 / 删除好友；`blocked_by_me` → 已拉黑 / 解除拉黑。
     - 接受好友申请时若当前尚未互关，确认弹窗提示「同意后将自动互相关注」；接口失败统一展示通用提示，不推断拉黑原因。
     - 保留「复制主页链接」按钮，便于分享 `/user/{uid}`。
-  - 关系状态并行请求 `GET /api/follows/status/{uid}` 与 `GET /api/friends/status/{uid}`（无好友权限时跳过后者）；操作后用返回值局部更新。
+  - 关系状态并行请求 `GET /api/user/follows/status/{uid}` 与 `GET /api/friends/status/{uid}`（无好友权限时跳过后者）；操作后用返回值局部更新。
 - **`PostsView.vue`**：新增「全部 / 关注」动态切换（`USegmented`）：已登录可选「关注」，调用 `api.listPosts({ feed: 'following', ... })`，保留排序、板块筛选、分页与空态（未关注或关注的人暂未发帖）；未登录隐藏该选项或引导登录。首页 `HomeView.vue` 可后续增加关注动态摘要。
 - **`FriendsView.vue`**：`PageHeader` + 视图切换：
   - 好友、收到的申请、已发送、黑名单、我的关注（关注列表支持取关；好友行标注「好友」且禁用取关并提示先删除好友；删除好友后保留互关，可在「我的关注」中再取关）；
   - 顶部「添加好友」弹窗（`UModal`）：输入 UID 或粘贴主页链接（前端解析 `/user/<uuid>`，支持纯 UUID），可选 120 字附言与字数统计；不提供邮箱 / 昵称搜索；
   - 设置区：`USwitch`「允许他人向我发送好友申请」调用 `PATCH /api/friends/settings`；
   - 使用中尺寸 `UButton`（默认 32px）、`UEmptyState` / `ULoading` / `UAlert`，中文文案一致。
-- **`/example`**：在 `front/src/dev/example-fixtures.ts` 补充 `/api/follows/*`、`/api/friends/*` mock 与关系按钮 / 关注动态示例；`/example` 及示例代码生产构建不包含。
+- **`/example`**：在 `front/src/dev/example-fixtures.ts` 补充 `/api/user/follows/*`、`/api/friends/*` mock 与关系按钮 / 关注动态示例；`/example` 及示例代码生产构建不包含。
 - 现有 `UShareInvite` 仍为开发示例页纯前端演示，不接入本方案。
 
 ## 7. 安全、隐私与验证
