@@ -251,7 +251,7 @@ CREATE TABLE IF NOT EXISTS friend_settings (
 ### 实现落点
 
 - 迁移：`server/migrations/0010_follows_friends.sql`。
-- 新文件：`server/src/repo/follows.rs`、`server/src/api/user/follows.rs`、`server/src/repo/friends.rs`、`server/src/api/friends.rs`。
+- 新文件：`server/src/repo/follows.rs`、`server/src/api/follows.rs`、`server/src/repo/friends.rs`、`server/src/api/friends.rs`。
 - 修改：`permissions.rs`（`FRIEND_MANAGE`）、`api/mod.rs`、`routes.rs`、`repo/users.rs`（主页统计）、`repo/posts.rs` / `api/posts.rs`（`feed=following` 分支，或新增专用查询函数）；**不修改** `repo/audit.rs`，普通社交操作不写安全审计。
 - 所有 pair 写事务复用 `repo/friends.rs` 内的 pair 锁 helper；`follows` 写操作也共用同一 pair 锁，确保取关 / 接受 / 拉黑并发安全。
 
