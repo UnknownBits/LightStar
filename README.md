@@ -182,6 +182,7 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 | --- | --- |
 | [架构说明](docs/architecture.md) | 目录分层、请求生命周期、数据表与模块边界 |
 | [认证与授权](docs/auth-bff.md) | 会话、邮箱验证、通行密钥、RBAC 与审计 |
+| [微软 OAuth 接入方案](docs/microsoft-oauth.md) | Microsoft Entra ID / OIDC 登录、账户绑定、配置与安全设计（尚未实现） |
 | [WebAuthn 实现与安全审计](docs/webauthn.md) | 算法兼容矩阵、校验流程、attestation 策略与迁移评估 |
 | [帖子系统](docs/posts.md) | 板块、帖子、评论、版主管理、内容安全与限流 |
 | [下一步路线](docs/roadmap.md) | 上线阻塞、安全加固与后续功能计划 |
