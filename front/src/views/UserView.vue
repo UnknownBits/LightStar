@@ -151,7 +151,15 @@ watch(uid, () => void load(), { immediate: true })
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 
-.profile-social { min-width: 0; }
+.profile-social {
+  min-width: 0;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+}
 
 @media (max-width: 760px) {
   .profile-grid { grid-template-columns: 1fr; }

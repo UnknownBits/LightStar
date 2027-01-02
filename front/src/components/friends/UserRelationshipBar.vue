@@ -449,99 +449,109 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="social-bar">
-    <div v-if="showFollowControls" class="social-bar__actions">
-      <template v-if="!followStatus.following">
-        <UButton
-          type="primary"
-          :loading="busy === 'follow'"
-          :disabled="Boolean(busy)"
-          @click="follow"
-        >
-          {{ followStatus.followed_by ? '回关' : '关注' }}
-        </UButton>
-      </template>
-      <template v-else>
-        <UBadge v-if="followStatus.mutual" tone="accent">互相关注</UBadge>
-        <UBadge v-else tone="neutral">已关注</UBadge>
-        <UButton
-          outline
-          :title="isFriend ? '已是好友，请先删除好友后再取消关注' : '取消关注'"
-          :loading="busy === 'unfollow'"
-          :disabled="Boolean(busy) || isFriend"
-          @click="unfollow"
-        >
-          取消关注
-        </UButton>
-      </template>
-    </div>
+    <div class="social-bar__controls">
+      <div v-if="showFollowControls" class="social-bar__actions">
+        <template v-if="!followStatus.following">
+          <UButton
+            type="primary"
+            :loading="busy === 'follow'"
+            :disabled="Boolean(busy)"
+            @click="follow"
+          >
+            {{ followStatus.followed_by ? '回关' : '关注' }}
+          </UButton>
+        </template>
+        <template v-else>
+          <UBadge v-if="followStatus.mutual" tone="accent">互相关注</UBadge>
+          <UBadge v-else tone="neutral">已关注</UBadge>
+          <UButton
+            outline
+            :title="isFriend ? '已是好友，请先删除好友后再取消关注' : '取消关注'"
+            :loading="busy === 'unfollow'"
+            :disabled="Boolean(busy) || isFriend"
+            @click="unfollow"
+          >
+            取消关注
+          </UButton>
+        </template>
+      </div>
 
-    <div v-if="showFriendControls" class="social-bar__actions">
-      <template v-if="friendStatus.status === 'none'">
-        <UButton outline :loading="busy === 'request'" :disabled="Boolean(busy)" @click="openAddFriend">
-          加好友
-        </UButton>
-      </template>
-      <template v-else-if="friendStatus.status === 'outgoing_pending'">
-        <UBadge tone="warning">已发送申请</UBadge>
+      <div v-if="showFriendControls" class="social-bar__actions">
+        <template v-if="friendStatus.status === 'none'">
+          <UButton outline :loading="busy === 'request'" :disabled="Boolean(busy)" @click="openAddFriend">
+            加好友
+          </UButton>
+        </template>
+        <template v-else-if="friendStatus.status === 'outgoing_pending'">
+          <UBadge tone="warning">已发送申请</UBadge>
+          <UButton
+            outline
+            :loading="busy === 'cancel'"
+            :disabled="Boolean(busy)"
+            @click="cancelOutgoing"
+          >
+            撤回申请
+          </UButton>
+        </template>
+        <template v-else-if="friendStatus.status === 'incoming_pending'">
+          <UButton
+            type="primary"
+            :loading="busy === 'accept'"
+            :disabled="Boolean(busy)"
+            @click="requestAccept"
+          >
+            接受
+          </UButton>
+          <UButton
+            outline
+            :loading="busy === 'decline'"
+            :disabled="Boolean(busy)"
+            @click="declineIncoming"
+          >
+            拒绝
+          </UButton>
+        </template>
+        <template v-else-if="friendStatus.status === 'friends'">
+          <UBadge tone="success">已是好友</UBadge>
+          <UButton
+            outline
+            danger
+            :loading="busy === 'remove'"
+            :disabled="Boolean(busy)"
+            @click="askRemoveFriend"
+          >
+            删除好友
+          </UButton>
+        </template>
+        <template v-else-if="friendStatus.status === 'blocked_by_me'">
+          <UBadge tone="danger">已拉黑</UBadge>
+          <UButton
+            outline
+            :loading="busy === 'unblock'"
+            :disabled="Boolean(busy)"
+            @click="unblock"
+          >
+            解除拉黑
+          </UButton>
+        </template>
         <UButton
-          outline
-          :loading="busy === 'cancel'"
-          :disabled="Boolean(busy)"
-          @click="cancelOutgoing"
-        >
-          撤回申请
-        </UButton>
-      </template>
-      <template v-else-if="friendStatus.status === 'incoming_pending'">
-        <UButton
-          type="primary"
-          :loading="busy === 'accept'"
-          :disabled="Boolean(busy)"
-          @click="requestAccept"
-        >
-          接受
-        </UButton>
-        <UButton
-          outline
-          :loading="busy === 'decline'"
-          :disabled="Boolean(busy)"
-          @click="declineIncoming"
-        >
-          拒绝
-        </UButton>
-      </template>
-      <template v-else-if="friendStatus.status === 'friends'">
-        <UBadge tone="success">已是好友</UBadge>
-        <UButton
-          outline
+          v-if="friendStatus.status !== 'blocked_by_me'"
+          type="text"
           danger
-          :loading="busy === 'remove'"
+          :loading="busy === 'block'"
           :disabled="Boolean(busy)"
-          @click="askRemoveFriend"
+          @click="askBlock"
         >
-          删除好友
+          拉黑
         </UButton>
-      </template>
-      <template v-else-if="friendStatus.status === 'blocked_by_me'">
-        <UBadge tone="danger">已拉黑</UBadge>
-        <UButton
-          outline
-          :loading="busy === 'unblock'"
-          :disabled="Boolean(busy)"
-          @click="unblock"
-        >
-          解除拉黑
-        </UButton>
-      </template>
+      </div>
+
       <UButton
-        v-if="friendStatus.status !== 'blocked_by_me'"
-        type="text"
-        danger
-        :loading="busy === 'block'"
-        :disabled="Boolean(busy)"
-        @click="askBlock"
+        v-if="isSelf && canFriend"
+        outline
+        @click="router.push('/friends')"
       >
-        拉黑
+        好友与关注
       </UButton>
     </div>
 
@@ -658,9 +668,19 @@ onBeforeUnmount(() => {
 <style scoped>
 .social-bar {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   width: 100%;
-  gap: 8px;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.social-bar__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   min-width: 0;
 }
 
@@ -676,6 +696,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .social-count {
@@ -713,15 +734,16 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
 }
 
-.social-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
+.social-hint,
 .social-feedback {
+  flex-basis: 100%;
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
+}
+
+.social-hint {
+  color: var(--text-muted);
 }
 
 .social-feedback--ok {
