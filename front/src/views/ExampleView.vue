@@ -23,6 +23,7 @@ import USegmented from '@/components/ui/USegmented.vue'
 import USelect from '@/components/ui/USelect.vue'
 import UShareInvite from '@/components/ui/UShareInvite.vue'
 import UStatistic from '@/components/ui/UStatistic.vue'
+import UStatusPicker from '@/components/ui/UStatusPicker.vue'
 import USwitch from '@/components/ui/USwitch.vue'
 import UTable from '@/components/ui/UTable.vue'
 import UTextarea from '@/components/ui/UTextarea.vue'
@@ -51,11 +52,13 @@ import {
   installExampleApiMock,
   type ConsoleScenario,
 } from '@/dev/example-fixtures'
+import { STATUS_PICKER_LABELS } from '@/utils/status-picker-motion'
 import type {
   BadgeTone,
   FloatingMenuItem,
   ShareInviteLocale,
   ShareInviteMember,
+  StatusPickerStatus,
 } from '@/utils/ui'
 
 /* ------------------------------ 导航与布局 ------------------------------ */
@@ -85,6 +88,7 @@ const tocGroups = [
       { id: 'example-u-select', label: 'USelect' },
       { id: 'example-u-share-invite', label: 'UShareInvite' },
       { id: 'example-u-statistic', label: 'UStatistic' },
+      { id: 'example-u-status-picker', label: 'UStatusPicker' },
       { id: 'example-u-switch', label: 'USwitch' },
       { id: 'example-u-table', label: 'UTable' },
       { id: 'example-u-textarea', label: 'UTextarea' },
@@ -196,6 +200,29 @@ function onShareInviteCopied(url: string) {
 function resetShareInvite() {
   shareInviteKey.value += 1
   shareInviteEvents.value = '已重置演示'
+}
+
+const statusPickerStatus = ref<StatusPickerStatus>('online')
+const statusPickerOpen = ref(false)
+const statusPickerReducedMotion = ref(false)
+const statusPickerEvents = ref('尚未触发事件')
+const statusPickerKey = ref(0)
+const statusPickerStatusOptions: Array<{ value: StatusPickerStatus; label: string }> = [
+  { value: 'online', label: STATUS_PICKER_LABELS.online },
+  { value: 'focus', label: STATUS_PICKER_LABELS.focus },
+  { value: 'dnd', label: STATUS_PICKER_LABELS.dnd },
+]
+
+function onStatusPickerChange(status: StatusPickerStatus) {
+  statusPickerEvents.value = `statusChange：${status}（${STATUS_PICKER_LABELS[status]}）`
+}
+
+function resetStatusPicker() {
+  statusPickerStatus.value = 'online'
+  statusPickerOpen.value = false
+  statusPickerReducedMotion.value = false
+  statusPickerEvents.value = '尚未触发事件'
+  statusPickerKey.value += 1
 }
 
 const buttonLoading = ref(false)
@@ -618,7 +645,7 @@ function handleRefresh(key: OverviewEventKey) {
     <section class="example-group" aria-label="通用 UI 组件示例">
       <header class="example-group__head">
         <h2>通用 UI</h2>
-        <span>front/src/components/ui · 25 个组件</span>
+        <span>front/src/components/ui · 26 个组件</span>
       </header>
 
       <div class="example-grid">
@@ -1531,6 +1558,46 @@ function handleRefresh(key: OverviewEventKey) {
               <template #description>通过 <code>description</code> 插槽渲染</template>
             </UStatistic>
             <UStatistic title="无描述" value="—" />
+          </div>
+        </ExampleBlock>
+
+        <ExampleBlock
+          id="example-u-status-picker"
+          title="UStatusPicker"
+          path="components/ui/UStatusPicker.vue"
+          wide
+          description="头像状态选择器：玻璃状态圆点展开为 在线 / 专注 / 请勿打扰 三个状态选项，弹性提示气泡跟随当前选项移动；支持 status / open / height / scale / expandedScale（默认 1 = 100%）/ reducedMotion，用户选中不同状态时触发 statusChange。"
+        >
+          <div class="variant-stack">
+            <div class="demo-share-toolbar">
+              <USegmented
+                v-model="statusPickerStatus"
+                :options="statusPickerStatusOptions"
+                aria-label="外部切换头像状态"
+              />
+              <UButton outline @click="statusPickerOpen = !statusPickerOpen">
+                {{ statusPickerOpen ? '收起（open=false）' : '展开（open=true）' }}
+              </UButton>
+              <USwitch
+                v-model="statusPickerReducedMotion"
+                checked-label="减少动态效果：开"
+                unchecked-label="减少动态效果：关"
+              />
+              <UButton outline @click="resetStatusPicker">重置演示</UButton>
+              <span class="demo-note">{{ statusPickerEvents }}</span>
+            </div>
+            <UStatusPicker
+              :key="statusPickerKey"
+              v-model:status="statusPickerStatus"
+              v-model:open="statusPickerOpen"
+              :reduced-motion="statusPickerReducedMotion"
+              :height="270"
+              @status-change="onStatusPickerChange"
+            />
+            <p class="demo-note">
+              点击头像右上角玻璃圆点展开，悬停选项查看弹性气泡；外部切换 status 不会触发
+              statusChange，点击空白处或按 Esc 收起。
+            </p>
           </div>
         </ExampleBlock>
 

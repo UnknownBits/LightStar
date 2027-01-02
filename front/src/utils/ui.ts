@@ -19,6 +19,9 @@ export type ShareInviteRole = 'Owner' | 'Editor' | 'Viewer'
 /** 分享邀请面板的成员头像配色。 */
 export type ShareInviteTone = 'sand' | 'sage' | 'lilac' | 'wheat' | 'extra'
 
+/** 头像状态选择器的状态。 */
+export type StatusPickerStatus = 'online' | 'focus' | 'dnd'
+
 /** 分享邀请面板中的成员信息。 */
 export interface ShareInviteMember {
   name: string
