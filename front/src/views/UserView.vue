@@ -366,10 +366,144 @@ onBeforeUnmount(() => {
     <template v-else-if="profile">
       <section class="profile-hero" aria-label="个人名片">
         <div class="profile-hero__cover" aria-hidden="true">
+          <svg
+            class="profile-hero__cover-art"
+            viewBox="0 0 1200 200"
+            preserveAspectRatio="xMidYMid slice"
+            focusable="false"
+          >
+            <defs>
+              <linearGradient id="up-hero-sky" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#081120" />
+                <stop offset="0.52" stop-color="#10233d" />
+                <stop offset="1" stop-color="#0b2b31" />
+              </linearGradient>
+              <radialGradient id="up-hero-glow" cx="0.72" cy="0.28" r="0.62">
+                <stop offset="0" stop-color="#38bdf8" stop-opacity="0.48" />
+                <stop offset="0.55" stop-color="#2dd4bf" stop-opacity="0.16" />
+                <stop offset="1" stop-color="#2dd4bf" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="up-hero-aurora" cx="0.14" cy="0.1" r="0.58">
+                <stop offset="0" stop-color="#60a5fa" stop-opacity="0.36" />
+                <stop offset="1" stop-color="#60a5fa" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="up-hero-star-halo" cx="0.5" cy="0.5" r="0.5">
+                <stop offset="0" stop-color="#7dd3fc" stop-opacity="0.5" />
+                <stop offset="0.45" stop-color="#38bdf8" stop-opacity="0.16" />
+                <stop offset="1" stop-color="#38bdf8" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="up-hero-star" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffffff" />
+                <stop offset="1" stop-color="#7dd3fc" />
+              </linearGradient>
+              <linearGradient id="up-hero-horizon" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2dd4bf" stop-opacity="0" />
+                <stop offset="0.65" stop-color="#2dd4bf" stop-opacity="0.12" />
+                <stop offset="1" stop-color="#0b2b31" stop-opacity="0.24" />
+              </linearGradient>
+              <linearGradient id="up-hero-hill-far" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#19425f" />
+                <stop offset="1" stop-color="#0d2236" />
+              </linearGradient>
+              <linearGradient id="up-hero-hill-near" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#0f2a3f" />
+                <stop offset="1" stop-color="#081522" />
+              </linearGradient>
+              <linearGradient id="up-hero-rim" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#38bdf8" stop-opacity="0.1" />
+                <stop offset="0.5" stop-color="#5eead4" stop-opacity="0.6" />
+                <stop offset="1" stop-color="#38bdf8" stop-opacity="0.1" />
+              </linearGradient>
+            </defs>
+
+            <rect width="1200" height="200" fill="url(#up-hero-sky)" />
+            <rect width="1200" height="200" fill="url(#up-hero-glow)" />
+            <rect width="1200" height="200" fill="url(#up-hero-aurora)" />
+
+            <g fill="#e0f2fe">
+              <circle cx="54" cy="34" r="1.4" opacity="0.7" />
+              <circle cx="118" cy="92" r="1.2" opacity="0.5" />
+              <circle cx="176" cy="28" r="1.3" opacity="0.65" />
+              <circle cx="236" cy="108" r="1.1" opacity="0.45" />
+              <circle cx="304" cy="44" r="1.5" opacity="0.75" />
+              <circle cx="368" cy="118" r="1.2" opacity="0.5" />
+              <circle cx="412" cy="58" r="1.3" opacity="0.65" />
+              <circle cx="468" cy="24" r="1.1" opacity="0.55" />
+              <circle cx="548" cy="72" r="1.4" opacity="0.7" />
+              <circle cx="608" cy="104" r="1.1" opacity="0.45" />
+              <circle cx="652" cy="34" r="1.3" opacity="0.6" />
+              <circle cx="708" cy="88" r="1.2" opacity="0.55" />
+              <circle cx="760" cy="52" r="1.5" opacity="0.72" />
+              <circle cx="800" cy="112" r="1.1" opacity="0.45" />
+              <circle cx="958" cy="30" r="1.4" opacity="0.68" />
+              <circle cx="1016" cy="78" r="1.2" opacity="0.5" />
+              <circle cx="1086" cy="44" r="1.4" opacity="0.68" />
+              <circle cx="1138" cy="104" r="1.2" opacity="0.48" />
+              <circle cx="1178" cy="54" r="1.3" opacity="0.6" />
+              <circle cx="330" cy="86" r="1" opacity="0.4" />
+              <circle cx="590" cy="132" r="1" opacity="0.38" />
+              <circle cx="930" cy="122" r="1.1" opacity="0.42" />
+            </g>
+
+            <g fill="none" stroke="#93c5fd" stroke-width="1" stroke-opacity="0.26">
+              <path d="M104 70 L158 44 L210 66 L266 38" />
+              <path d="M332 106 L382 82 L434 104" />
+              <path d="M520 46 L566 28 L614 52 L660 34" />
+              <path d="M1024 54 L1072 36 L1124 58" />
+            </g>
+
+            <g fill="#f0f9ff" class="profile-hero__twinkle">
+              <circle cx="158" cy="44" r="2.1" />
+              <circle cx="266" cy="38" r="1.8" />
+              <circle cx="566" cy="28" r="2" />
+              <circle cx="1072" cy="36" r="1.9" />
+              <circle cx="760" cy="52" r="1.7" />
+            </g>
+
+            <circle cx="886" cy="64" r="118" fill="url(#up-hero-star-halo)" />
+            <g class="profile-hero__star">
+              <path
+                d="M886 12 C893 45 907 59 940 66 C907 73 893 87 886 120 C879 87 865 73 832 66 C865 59 879 45 886 12Z"
+                fill="url(#up-hero-star)"
+              />
+              <path
+                d="M886 38 C890 56 898 64 916 67 C898 70 890 78 886 96 C882 78 874 70 856 67 C874 64 882 56 886 38Z"
+                fill="#0b1b2e"
+                opacity="0.38"
+              />
+            </g>
+            <g fill="#bae6fd">
+              <path
+                d="M754 40 C757 50 761 54 771 57 C761 60 757 64 754 74 C751 64 747 60 737 57 C747 54 751 50 754 40Z"
+                opacity="0.8"
+              />
+              <path
+                d="M1008 88 C1010 95 1013 98 1020 100 C1013 102 1010 105 1008 112 C1006 105 1003 102 996 100 C1003 98 1006 95 1008 88Z"
+                opacity="0.55"
+              />
+              <circle cx="972" cy="70" r="1.5" opacity="0.6" />
+              <circle cx="812" cy="98" r="1.2" opacity="0.5" />
+            </g>
+
+            <rect y="146" width="1200" height="54" fill="url(#up-hero-horizon)" />
+
+            <path
+              d="M0 182 H70 V168 H132 V158 H196 V170 H258 V150 H326 V164 H392 V174 H458 V156 H526 V168 H594 V146 H662 V162 H728 V172 H798 V154 H870 V166 H938 V152 H1006 V166 H1076 V158 H1140 V170 H1200 V200 H0 Z"
+              fill="url(#up-hero-hill-far)"
+              opacity="0.92"
+            />
+            <path
+              d="M0 190 H58 V176 H118 V184 H184 V170 H246 V188 H314 V180 H382 V192 H452 V182 H524 V194 H596 V178 H668 V190 H742 V182 H814 V194 H890 V180 H962 V190 H1038 V184 H1112 V192 H1200 V200 H0 Z"
+              fill="url(#up-hero-hill-near)"
+            />
+            <path
+              d="M0 190 H58 V176 H118 V184 H184 V170 H246 V188 H314 V180 H382 V192 H452 V182 H524 V194 H596 V178 H668 V190 H742 V182 H814 V194 H890 V180 H962 V190 H1038 V184 H1112 V192 H1200"
+              fill="none"
+              stroke="url(#up-hero-rim)"
+              stroke-width="1.2"
+            />
+          </svg>
           <span class="profile-hero__cover-grid" />
-          <span class="profile-hero__orb profile-hero__orb--one" />
-          <span class="profile-hero__orb profile-hero__orb--two" />
-          <span class="profile-hero__orb profile-hero__orb--three" />
           <span class="profile-hero__cover-mark">
             <i class="profile-hero__cover-dot" />
             LIGHTSTAR · MEMBER
@@ -631,7 +765,7 @@ onBeforeUnmount(() => {
 
 .profile-hero__cover {
   position: relative;
-  height: 132px;
+  height: 168px;
   overflow: hidden;
   background:
     radial-gradient(120% 190% at 8% -10%, rgba(48, 158, 242, 0.62), transparent 58%),
@@ -644,19 +778,58 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(to top, rgba(8, 13, 24, 0.55), transparent 78%);
+  background: linear-gradient(to top, rgba(8, 13, 24, 0.45), transparent 58%);
+}
+
+.profile-hero__cover-art {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.profile-hero__twinkle {
+  animation: hero-twinkle 4.5s ease-in-out infinite alternate;
+}
+
+.profile-hero__star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hero-star-pulse 6s ease-in-out infinite alternate;
+}
+
+@keyframes hero-twinkle {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-star-pulse {
+  from {
+    opacity: 0.88;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.03);
+  }
 }
 
 .profile-hero__cover-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
   background-size: 36px 36px;
-  opacity: 0.8;
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 92%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 92%);
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 82%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 82%);
 }
 
 .profile-hero__cover-mark {
@@ -686,52 +859,6 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: #5eead4;
   box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.18);
-}
-
-.profile-hero__orb {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-  filter: blur(1px);
-}
-
-.profile-hero__orb--one {
-  top: -112px;
-  right: 8%;
-  width: 220px;
-  height: 220px;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.9), rgba(125, 211, 252, 0.52) 42%, rgba(59, 130, 246, 0) 72%);
-  opacity: 0.88;
-  animation: user-orb-float 9s ease-in-out infinite alternate;
-}
-
-.profile-hero__orb--two {
-  bottom: -72px;
-  left: 22%;
-  width: 150px;
-  height: 150px;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.84), rgba(45, 212, 191, 0.48) 45%, rgba(20, 184, 166, 0) 74%);
-  opacity: 0.78;
-  animation: user-orb-float 11s ease-in-out infinite alternate-reverse;
-}
-
-.profile-hero__orb--three {
-  top: 14px;
-  left: 48%;
-  width: 72px;
-  height: 72px;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.88), rgba(165, 180, 252, 0.52) 50%, rgba(129, 140, 248, 0) 78%);
-  opacity: 0.72;
-  animation: user-orb-float 8s ease-in-out infinite alternate;
-}
-
-@keyframes user-orb-float {
-  from {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  to {
-    transform: translate3d(0, 10px, 0) rotate(4deg);
-  }
 }
 
 .profile-hero__body {
@@ -1223,7 +1350,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 520px) {
   .profile-hero__cover {
-    height: 112px;
+    height: 132px;
   }
 
   .profile-hero__cover-mark {
@@ -1247,7 +1374,8 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .profile-hero__orb,
+  .profile-hero__twinkle,
+  .profile-hero__star,
   .skeleton::after {
     animation: none;
   }
