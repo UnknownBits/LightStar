@@ -155,6 +155,20 @@ pub struct MailSettingsRow {
     pub api_body_template: Option<String>,
 }
 
+/// 第三方登录（OAuth）配置（含密文列），仅服务端可见；对外用 `OAuthProviderSettingsView` 脱敏。
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct OAuthProviderSettingsRow {
+    pub provider: String,
+    pub enabled: bool,
+    pub client_id: String,
+    pub client_secret_enc: Option<String>,
+    pub tenant: String,
+    pub redirect_uri: String,
+    pub allowed_tenants: String,
+    pub updated_at: Option<String>,
+    pub updated_by: Option<String>,
+}
+
 /// 登录/注册成功后的响应。凭证只存在于 HttpOnly Cookie 中，不在此返回。
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionResponse {

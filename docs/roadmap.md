@@ -26,6 +26,7 @@
 - [ ] 帖子系统二期：点赞/收藏/举报、图片上传、楼中楼、搜索、草稿/定时发布、热榜、通知。
 - [x] 控制台权限管理界面：用户列表「修改」按钮打开右侧抽屉，可编辑角色与个人 allow/deny 覆盖（后端 `/api/permissions` 已就绪）。
 - [ ] 邮件密钥“清除”操作：当前留空表示不修改，清除需要显式按钮（接口传空字符串）。
+- [x] 控制台第三方登录配置页：Microsoft OAuth 参数配置、客户端密钥加密保存与只写不回显、权限与审计（登录流程待实现，方案见 [`microsoft-oauth.md`](./microsoft-oauth.md)）。
 - [ ] 继续拆分大页面：`AccountView.vue`（资料 / 密码 / 通行密钥 / 外观）可拆成独立面板。
 - [ ] `api.ts` 按领域拆分（auth / users / mail / permissions），保留统一 request 封装。
 - [x] 审计日志查询界面（只读，按事件与用户筛选；`GET /api/admin/audit-logs` 需要 `audit:read`）。
@@ -36,5 +37,6 @@
 
 - 通行密钥依赖 `RP_ID` / `RP_ORIGIN`，生产必须使用 HTTPS 且与访问域名一致。
 - 通行密钥为自研 WebAuthn 校验（ES256 / RS256 / EdDSA），仅接受 `attestation = none`，不做证书链信任校验；迁移评估见 [`webauthn.md`](./webauthn.md)。
-- 未配置 `MAIL_SETTINGS_KEY` 时无法在控制台保存邮件密钥；更换该密钥会导致已存密钥无法解密。
+- 未配置 `MAIL_SETTINGS_KEY` 时无法在控制台保存邮件密钥或第三方登录客户端密钥；更换该密钥会导致已存密钥无法解密。
+- 第三方登录目前仅提供控制台配置管理，微软登录、回调与账户绑定尚未实现（见 [`microsoft-oauth.md`](./microsoft-oauth.md)）。
 - 会话默认存进程内存；多实例或重启不掉线必须配置 `REDIS_URL`。

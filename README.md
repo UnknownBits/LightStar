@@ -9,8 +9,9 @@ LightStar 社区是面向 LightStar Server 的社区站点，采用前后端一�
 - **账户与登录**：邮箱注册与验证码校验、密码登录、HttpOnly Cookie 会话、登录失败限流、登录设备管理、个人资料维护与账户注销。
 - **通行密钥（WebAuthn）**：支持 ES256 / RS256 / EdDSA（Ed25519）与条件登录 UI；可在账户页添加或删除通行密钥，已接入登录失败限流与安全审计。
 - **社区内容**：板块、Markdown 帖子与扁平评论；支持置顶、精华、评论锁、隐藏、恢复与删除等版主操作；游客可浏览，Markdown 由服务端渲染并清洗。
-- **权限与后台**：四级角色（`user` / `moderator` / `admin` / `super`）与权限目录，支持个人 allow / deny 覆盖；控制台提供概览仪表盘、用户与权限管理、邮件设置、帖子与板块管理、审计日志查询。
+- **权限与后台**：四级角色（`user` / `moderator` / `admin` / `super`）与权限目录，支持个人 allow / deny 覆盖；控制台提供概览仪表盘、邮件设置、第三方登录配置、帖子与板块管理、审计日志查询。
 - **邮件服务**：支持 SMTP 与通用 HTTP API（可对接 Resend、DirectMail、腾讯云 SES 等服务），可在控制台配置并发送测试邮件；邮箱密码 / API Key 使用 `MAIL_SETTINGS_KEY` 加密保存。
+- **第三方登录配置**：控制台可维护 Microsoft（Entra ID / 个人 Microsoft 账户）OAuth 客户端 ID、加密保存的客户端密钥、租户范围、回调地址与允许租户白名单；密钥只写不回显，当前仅提供配置管理，微软登录流程尚未实现。
 - **存储与运维**：PostgreSQL 启动时自动迁移；Redis 可选，用于会话、WebAuthn 挑战与限流计数共享；支持优雅退出、Docker 多架构生产镜像与本地完整 Docker 栈。
 - **统一 UI 组件**：`front/src/components/ui/` 提供 `U*` 通用组件（按钮、表单、弹窗、抽屉、表格、图表等）；开发模式下的 `/example` 页面展示组件用法，生产构建不包含该页面。
 
@@ -118,7 +119,7 @@ docker compose --env-file deploy/.env.local -f deploy/docker-compose.local.yml e
 | `COOKIE_SECURE` | 生产 HTTPS 部署必须设为 `true` |
 | `REDIS_URL` | 可选，会话 / 挑战 / 限流共享存储 |
 | `SUPER_EMAIL` | 系统尚无 `super` 账户时，首次启动创建根账户使用的邮箱 |
-| `MAIL_SETTINGS_KEY` | 32 字节 base64 密钥，用于加密控制台中保存的邮箱密码 / API Key；可用 `openssl rand -base64 32` 生成 |
+| `MAIL_SETTINGS_KEY` | 32 字节 base64 密钥，用于加密控制台中保存的邮箱密码 / API Key 与第三方登录客户端密钥；可用 `openssl rand -base64 32` 生成 |
 
 其他模板：本地 Docker 使用 [`deploy/.env.local.example`](deploy/.env.local.example)，生产 Compose 使用 [`deploy/.env.example`](deploy/.env.example)。
 
@@ -148,7 +149,7 @@ docker compose up -d
 
 - WebAuthn 依赖安全上下文，生产必须使用 HTTPS，且 `RP_ID`、`RP_ORIGIN` 与实际域名严格匹配；`COOKIE_SECURE=true`。
 - 为 PostgreSQL、Redis 使用强随机密码；`.env`、`.env.local` 已被忽略，切勿提交或泄露。
-- 保存首次启动打印的初始 `super` 账户密码并立即修改；修改 `MAIL_SETTINGS_KEY` 会导致已加密保存的邮件密钥无法解密。
+- 保存首次启动打印的初始 `super` 账户密码并立即修改；修改 `MAIL_SETTINGS_KEY` 会导致已加密保存的邮件密钥与第三方登录客户端密钥无法解密。
 - 生产 `app` 容器不直接暴露端口，只通过 Caddy 访问；不要删除 Caddy 数据卷，否则会重新签发证书。
 
 ## 测试与构建
@@ -182,7 +183,7 @@ LIGHTSTAR_TEST_REDIS_URL=redis://127.0.0.1:6379 cargo test redis_
 | --- | --- |
 | [架构说明](docs/architecture.md) | 目录分层、请求生命周期、数据表与模块边界 |
 | [认证与授权](docs/auth-bff.md) | 会话、邮箱验证、通行密钥、RBAC 与审计 |
-| [微软 OAuth 接入方案](docs/microsoft-oauth.md) | Microsoft Entra ID / OIDC 登录、账户绑定、配置与安全设计（尚未实现） |
+| [微软 OAuth 接入方案](docs/microsoft-oauth.md) | Microsoft Entra ID / OIDC 登录、账户绑定、控制台配置与安全设计（配置管理已实现，登录流程待实现） |
 | [WebAuthn 实现与安全审计](docs/webauthn.md) | 算法兼容矩阵、校验流程、attestation 策略与迁移评估 |
 | [帖子系统](docs/posts.md) | 板块、帖子、评论、版主管理、内容安全与限流 |
 | [下一步路线](docs/roadmap.md) | 上线阻塞、安全加固与后续功能计划 |

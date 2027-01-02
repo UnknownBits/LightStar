@@ -20,6 +20,7 @@ import SiteFooter from '@/components/layout/SiteFooter.vue'
 import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
 import ConsoleOverview from '@/components/console/ConsoleOverview.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
+import OAuthPanel from '@/components/console/OAuthPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
 import {
@@ -39,6 +40,7 @@ type ViewKey =
   | 'overview'
   | 'users'
   | 'mail'
+  | 'oauth'
   | 'post-moderation'
   | 'post-categories'
   | 'audit-logs'
@@ -131,6 +133,9 @@ const navGroups = computed(() => {
   if (auth.can('mail:settings:read')) {
     accountItems.push({ key: 'mail', label: '邮件设置', icon: 'mail' })
   }
+  if (auth.can('oauth:settings:read')) {
+    accountItems.push({ key: 'oauth', label: '第三方登录', icon: 'key' })
+  }
   if (accountItems.length) {
     groups.push({ title: '账户体系', items: accountItems })
   }
@@ -159,6 +164,10 @@ const VIEW_META: Record<ViewKey, { title: string; subtitle: string }> = {
   overview: { title: '概览', subtitle: '账户体系的关键指标与近期动态。' },
   users: { title: '用户列表', subtitle: '查看已注册的账户及其状态。' },
   mail: { title: '邮件设置', subtitle: '配置邮箱验证使用的发送通道。密钥不会显示。' },
+  oauth: {
+    title: '第三方登录',
+    subtitle: '配置 Microsoft 账户 OAuth 登录参数。客户端密钥不会显示。',
+  },
   'post-moderation': {
     title: '帖子管理',
     subtitle: '审核帖子与评论：置顶、精华、锁定、隐藏、恢复与删除。',
@@ -386,6 +395,9 @@ onMounted(() => {
                 <template v-else-if="item.icon === 'mail'">
                   <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>
                 </template>
+                <template v-else-if="item.icon === 'key'">
+                  <circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>
+                </template>
                 <template v-else-if="item.icon === 'post'">
                   <path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h5"/>
                 </template>
@@ -531,6 +543,7 @@ onMounted(() => {
         </template>
 
           <MailPanel v-else-if="activeView === 'mail'" />
+          <OAuthPanel v-else-if="activeView === 'oauth'" />
           <PostModerationPanel v-else-if="activeView === 'post-moderation'" />
           <PostCategoryPanel v-else-if="activeView === 'post-categories'" />
           <AuditLogPanel v-else-if="activeView === 'audit-logs'" />

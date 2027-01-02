@@ -9,6 +9,7 @@ mod common;
 mod email;
 mod misc;
 mod notes;
+mod oauth;
 mod passkeys;
 mod permissions;
 mod post_categories;
@@ -22,6 +23,7 @@ pub use audit::list_audit_logs;
 pub use email::{get_mail_settings, send_code, send_test_mail, update_mail_settings, verify_code};
 pub use misc::{health, list_users, user_profile};
 pub use notes::{create_note, delete_note, list_notes, stats, update_note};
+pub use oauth::{get_oauth_settings, update_oauth_settings};
 pub use passkeys::{
     delete_passkey, list_passkeys, passkey_login_begin, passkey_login_finish,
     passkey_register_begin, passkey_register_finish,

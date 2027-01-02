@@ -82,6 +82,8 @@ pub fn build(state: AppState, dist_dir: PathBuf) -> Router {
             get(api::get_mail_settings).patch(api::update_mail_settings),
         )
         .route("/admin/mail/test", post(api::send_test_mail))
+        .route("/admin/oauth", get(api::get_oauth_settings))
+        .route("/admin/oauth/{provider}", patch(api::update_oauth_settings))
         .route("/admin/audit-logs", get(api::list_audit_logs))
         .route("/post-categories", get(api::list_post_categories))
         .route(

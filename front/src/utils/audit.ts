@@ -15,6 +15,7 @@ export const AUDIT_EVENT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'post_deleted', label: '帖子删除' },
   { value: 'post_comment_moderated', label: '评论版务操作' },
   { value: 'post_category_managed', label: '帖子板块变更' },
+  { value: 'oauth_settings_updated', label: '第三方登录配置变更' },
 ]
 
 const AUDIT_EVENT_LABELS: Record<string, string> = Object.fromEntries(
@@ -37,7 +38,8 @@ export function auditEventTone(event: string): BadgeTone {
     event === 'email_changed' ||
     event === 'authorization_updated' ||
     event === 'authorization_overrides_cleared' ||
-    event === 'post_deleted'
+    event === 'post_deleted' ||
+    event === 'oauth_settings_updated'
   ) {
     return 'warning'
   }

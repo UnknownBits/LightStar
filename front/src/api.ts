@@ -354,6 +354,13 @@ export const api = {
     request<MailSettingsView>('/admin/mail', { method: 'PATCH', body: payload }),
   sendTestMail: (to: string) => post<{ ok: boolean; delivered: string }>('/admin/mail/test', { to }),
 
+  oauthSettings: () => request<OAuthSettingsResponse>('/admin/oauth'),
+  updateOAuthSettings: (provider: string, payload: Partial<OAuthProviderSettingsUpdate>) =>
+    request<OAuthProviderSettingsView>(`/admin/oauth/${encodeURIComponent(provider)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
   permissionCatalog: () => request<PermissionCatalog>('/permissions'),
   userAuthorization: (uid: string) =>
     request<AuthorizationView>(`/permissions/${encodeURIComponent(uid)}`),
@@ -454,4 +461,31 @@ export interface MailSettingsUpdate {
   /** 省略表示保持不变；传空字符串表示清除已保存的密钥。 */
   api_key?: string | null
   api_body_template: string | null
+}
+
+/** 第三方登录（OAuth）配置；客户端密钥只返回是否已设置，绝不回显明文。 */
+export interface OAuthProviderSettingsView {
+  provider: string
+  enabled: boolean
+  client_id: string
+  client_secret_set: boolean
+  tenant: string
+  redirect_uri: string
+  allowed_tenants: string
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export interface OAuthSettingsResponse {
+  providers: OAuthProviderSettingsView[]
+}
+
+export interface OAuthProviderSettingsUpdate {
+  enabled?: boolean
+  client_id?: string
+  /** 省略表示保持不变；传空字符串表示清除已保存的密钥；非空表示替换。 */
+  client_secret?: string
+  tenant?: string
+  redirect_uri?: string
+  allowed_tenants?: string
 }

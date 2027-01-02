@@ -102,6 +102,13 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 - 邮件通道在「控制台 → 邮件设置」中配置，支持 SMTP 与通用邮件服务商 HTTP API；密钥用 `MAIL_SETTINGS_KEY` 加密后入库，接口只返回是否已设置。
 - 开发环境若邮件通道不可用，验证码会打印到服务端日志（`warn` 级），方便本地联调。
 
+### 第三方登录配置
+
+- 控制台「账户体系 → 第三方登录」可配置 Microsoft（Entra ID / 个人 Microsoft 账户）OAuth 参数：启用开关、客户端 ID、客户端密钥、租户范围、回调地址与允许租户白名单；配置存入 `oauth_provider_settings`（迁移 `0008`）。
+- 客户端密钥与邮件密钥共用 `MAIL_SETTINGS_KEY` 加密，接口只返回 `client_secret_set` 布尔值，绝不回显明文；保存时若密钥留空则保持原值。
+- 配置管理接口需要 `oauth:settings:read` / `oauth:settings:write`（迁移 `0008` 授予 `admin`，`super` 按层级继承），更新动作写入审计事件 `oauth_settings_updated`（不含密钥）。
+- 当前仅提供配置管理，微软登录、回调、账户绑定与 Token 校验尚未实现；完整方案见 [`microsoft-oauth.md`](./microsoft-oauth.md)。
+
 ### 授权（RBAC）
 
 权限在每次请求时现算，不缓存：改权后下一次请求立即生效。
@@ -119,6 +126,8 @@ UPDATE app_users SET status = 'unverified' WHERE email = 'user@example.com';
 | `DELETE /api/permissions/{uid}` | `user:permission:update` | 清空覆盖，保留角色 |
 | `GET /api/users` | `user:read` | 用户列表；邮箱需 `user:email:read` 才返回 |
 | `/api/admin/mail*` | `mail:settings:read` / `write` / `mail:test` | 邮件通道配置 |
+| `GET /api/admin/oauth` | `oauth:settings:read` | 读取第三方登录配置；客户端密钥只返回是否已设置 |
+| `PATCH /api/admin/oauth/{provider}` | `oauth:settings:write` | 更新第三方登录配置；客户端密钥只写不读，写入审计 `oauth_settings_updated` |
 | `GET /api/admin/audit-logs` | `audit:read` | 只读查询审计日志；`event`、`user_id` 筛选，按 `id` 倒序游标分页 |
 
 **层级保护**（纯应用层，不需要数据库触发器）：
@@ -164,14 +173,17 @@ lightstar-server reset-password
 | `POST /api/auth/email/verify` | 提交 6 位验证码 |
 | `GET/PATCH /api/admin/mail` | 读取/更新邮件通道配置 |
 | `POST /api/admin/mail/test` | 发送测试邮件 |
+| `GET /api/admin/oauth` | 读取第三方登录配置列表（当前仅 Microsoft） |
+| `PATCH /api/admin/oauth/{provider}` | 更新指定第三方登录配置 |
 
 ## 代码位置
 
 | 文件 | 职责 |
 | --- | --- |
 | `server/src/db.rs` | PostgreSQL 连接池与启动迁移 |
-| `server/src/repo/` | 按领域拆分的 SQL 读写（用户、授权、邮件、通行密钥、笔记、审计） |
-| `server/migrations/` | 数据库表结构迁移（含 `0005` 状态变更审计触发器） |
+| `server/src/repo/` | 按领域拆分的 SQL 读写（用户、授权、邮件、OAuth 配置、通行密钥、笔记、审计） |
+| `server/src/secret.rs` | 控制台敏感设置加解密（邮件密钥 / OAuth 客户端密钥，XChaCha20Poly1305） |
+| `server/migrations/` | 数据库表结构迁移（含 `0005` 状态变更审计触发器、`0008` 第三方登录配置与权限） |
 | `server/src/session/` | `SessionStore`：`mod.rs` 对外入口，`memory.rs` / `redis.rs` 双后端，含单元与 Redis 集成测试 |
 | `server/src/flow.rs` | `FlowStore`：WebAuthn 挑战，内存 / Redis 双后端，一次性消费 |
 | `server/src/passkey.rs` | WebAuthn 注册 / 断言校验：ES256 / RS256 / EdDSA（Ed25519），仅接受 attestation = none |

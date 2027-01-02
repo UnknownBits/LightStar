@@ -19,6 +19,10 @@ pub const MAIL_SETTINGS_READ: &str = "mail:settings:read";
 pub const MAIL_SETTINGS_WRITE: &str = "mail:settings:write";
 /// 发送测试邮件。
 pub const MAIL_TEST: &str = "mail:test";
+/// 查看第三方登录（OAuth）配置。
+pub const OAUTH_SETTINGS_READ: &str = "oauth:settings:read";
+/// 修改第三方登录（OAuth）配置。
+pub const OAUTH_SETTINGS_WRITE: &str = "oauth:settings:write";
 /// 发布、编辑自己的帖子与发表评论。
 pub const POST_CREATE: &str = "post:create";
 /// 在要求 `post:announce` 的板块（如公告）发帖。

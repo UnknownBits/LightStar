@@ -2,24 +2,19 @@
 //! （Resend / 阿里云 DirectMail / 腾讯云 SES 等都可用模板适配）。
 //!
 //! 密钥字段在数据库中以 `v1:<nonce>:<ciphertext>` 形式加密保存，绝不会通过接口返回客户端。
-//! 解密密钥来自 `MAIL_SETTINGS_KEY`（32 字节 base64），没有它则无法保存或读取密钥。
+//! 加解密统一走 `secret` 模块；密钥来自 `MAIL_SETTINGS_KEY`（32 字节 base64），
+//! 没有它则无法保存或读取密钥。
 
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
-use chacha20poly1305::{
-    aead::{Aead, KeyInit, OsRng},
-    XChaCha20Poly1305, XNonce,
-};
 use lettre::{
     message::header::ContentType, transport::smtp::authentication::Credentials, AsyncSmtpTransport,
     AsyncTransport, Message, Tokio1Executor,
 };
-use rand::RngCore;
 
 use crate::error::{ApiError, ApiResult};
 use crate::models::MailSettingsRow;
+use crate::secret;
 
 /// 对外展示与内部使用的邮件通道类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,11 +53,11 @@ impl MailSettings {
     /// 把数据库里的密文列解密成可直接使用的配置。
     pub fn decrypt(row: MailSettingsRow, key: Option<&[u8; 32]>) -> ApiResult<Self> {
         let smtp_password = match row.smtp_password_enc {
-            Some(v) => Some(decrypt(&v, key)?),
+            Some(v) => Some(secret::decrypt(&v, key)?),
             None => None,
         };
         let api_key = match row.api_key_enc {
-            Some(v) => Some(decrypt(&v, key)?),
+            Some(v) => Some(secret::decrypt(&v, key)?),
             None => None,
         };
         Ok(Self {
@@ -100,68 +95,6 @@ impl MailSettings {
         }
         Ok(())
     }
-}
-
-/// 加密一个密钥字段。没有密钥时直接报错，避免把明文写进库。
-pub fn encrypt(value: &str, key: Option<&[u8; 32]>) -> ApiResult<String> {
-    let key = key.ok_or_else(|| {
-        ApiError::bad_request("服务器未配置 MAIL_SETTINGS_KEY，无法保存密钥；请先联系管理员")
-    })?;
-    let cipher = XChaCha20Poly1305::new(key.into());
-    let mut nonce_bytes = [0u8; 24];
-    OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = XNonce::from_slice(&nonce_bytes);
-    let ciphertext = cipher
-        .encrypt(nonce, value.as_bytes())
-        .map_err(|_| ApiError::internal("密钥加密失败"))?;
-    Ok(format!(
-        "v1:{}:{}",
-        B64.encode(nonce_bytes),
-        B64.encode(ciphertext)
-    ))
-}
-
-fn decrypt(value: &str, key: Option<&[u8; 32]>) -> ApiResult<String> {
-    let key = key
-        .ok_or_else(|| ApiError::unavailable("服务器未配置 MAIL_SETTINGS_KEY，无法读取邮件密钥"))?;
-    let mut parts = value.splitn(3, ':');
-    let version = parts.next().unwrap_or("");
-    let nonce_b64 = parts.next().unwrap_or("");
-    let cipher_b64 = parts.next().unwrap_or("");
-    if version != "v1" {
-        return Err(ApiError::internal("不支持的密钥密文版本"));
-    }
-    let nonce_bytes = B64
-        .decode(nonce_b64)
-        .map_err(|_| ApiError::internal("密钥格式错误"))?;
-    let ciphertext = B64
-        .decode(cipher_b64)
-        .map_err(|_| ApiError::internal("密钥格式错误"))?;
-    let nonce = XNonce::from_slice(&nonce_bytes);
-    let cipher = XChaCha20Poly1305::new(key.into());
-    let plain = cipher
-        .decrypt(nonce, ciphertext.as_ref())
-        .map_err(|_| ApiError::internal("密钥解密失败，请检查 MAIL_SETTINGS_KEY"))?;
-    String::from_utf8(plain).map_err(|_| ApiError::internal("密钥不是合法 UTF-8"))
-}
-
-/// 解析 `MAIL_SETTINGS_KEY`（32 字节 base64）。
-pub fn parse_mail_settings_key(raw: Option<String>) -> anyhow::Result<Option<[u8; 32]>> {
-    let Some(raw) = raw else { return Ok(None) };
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    let bytes = B64
-        .decode(raw)
-        .map_err(|_| anyhow::anyhow!("MAIL_SETTINGS_KEY 不是合法的 base64"))?;
-    let arr: [u8; 32] = bytes.try_into().map_err(|v: Vec<u8>| {
-        anyhow::anyhow!(
-            "MAIL_SETTINGS_KEY 解码后应为 32 字节，实际为 {} 字节",
-            v.len()
-        )
-    })?;
-    Ok(Some(arr))
 }
 
 /// 发送结果，用于区分「真正发出」与「开发环境只写日志」。

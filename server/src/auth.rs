@@ -283,7 +283,7 @@ mod tests {
             content_limiter: crate::content_limit::ContentLimiter::memory(),
             cookie_secure: false,
             mailer: Some(std::sync::Arc::new(crate::mailer::Mailer::new())),
-            mail_settings_key: None,
+            settings_key: None,
             rp_id: "localhost".to_string(),
             rp_name: "LightStar 测试".to_string(),
             allowed_origins: vec!["http://localhost:5173".to_string()],

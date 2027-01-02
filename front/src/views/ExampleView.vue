@@ -34,6 +34,7 @@ import StatCard from '@/components/console/StatCard.vue'
 import ConsoleOverview from '@/components/console/ConsoleOverview.vue'
 import AuditLogPanel from '@/components/console/AuditLogPanel.vue'
 import MailPanel from '@/components/console/MailPanel.vue'
+import OAuthPanel from '@/components/console/OAuthPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
 import ExampleBlock from '@/dev/ExampleBlock.vue'
@@ -104,6 +105,7 @@ const tocGroups = [
       { id: 'example-stat-card', label: 'StatCard' },
       { id: 'example-audit-log-panel', label: 'AuditLogPanel' },
       { id: 'example-mail-panel', label: 'MailPanel' },
+      { id: 'example-oauth-panel', label: 'OAuthPanel' },
       { id: 'example-post-moderation-panel', label: 'PostModerationPanel' },
       { id: 'example-post-category-panel', label: 'PostCategoryPanel' },
     ],
@@ -1675,7 +1677,7 @@ function handleRefresh(key: OverviewEventKey) {
     <section class="example-group example-group--console" aria-label="控制台组件示例">
       <header class="example-group__head">
         <h2>控制台</h2>
-        <span>front/src/components/console · 6 个组件</span>
+        <span>front/src/components/console · 7 个组件</span>
       </header>
 
       <div class="demo-console-toolbar">
@@ -1888,6 +1890,17 @@ function handleRefresh(key: OverviewEventKey) {
         description="邮件通道设置面板：SMTP / 服务商 API 表单切换、密钥已保存占位提示、保存设置与发送测试邮件。"
       >
         <MailPanel :key="`example-mail-${scenario}`" />
+      </ExampleBlock>
+
+      <ExampleBlock
+        id="example-oauth-panel"
+        title="OAuthPanel"
+        path="components/console/OAuthPanel.vue"
+        wide
+        plain
+        description="第三方登录配置面板：Microsoft 客户端 ID、只写不回显的客户端密钥、租户范围、回调地址与允许租户白名单。"
+      >
+        <OAuthPanel :key="`example-oauth-${scenario}`" />
       </ExampleBlock>
 
       <ExampleBlock

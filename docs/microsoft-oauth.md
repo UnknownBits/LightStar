@@ -1,10 +1,10 @@
 # 微软 OAuth 接入方案（Microsoft Entra ID / OIDC）
 
-> 状态：方案设计，尚未实现。实现时请同步更新本文状态、README 配置说明与 `docs/auth-bff.md`。
+> 状态：控制台配置管理已实现（迁移 `0008_oauth_settings.sql`、管理端 API 与 `OAuthPanel`）；微软登录、回调、账户绑定与 Token 校验尚未实现。实现登录流程时请同步更新本文状态、README 配置说明与 `docs/auth-bff.md`。
 
 ## 1. 背景与目标
 
-当前 LightStar 使用 BFF 模式的服务端会话：浏览器只持有 `HttpOnly` 的 `lightstar_session` Cookie，登录方式包括邮箱密码与 WebAuthn 通行密钥。登录页已经绘制了“微软”“Google”“微信”等第三方登录按钮，但仅为占位提示，后端也没有对应的 OAuth 路由、配置或数据表。
+当前 LightStar 使用 BFF 模式的服务端会话：浏览器只持有 `HttpOnly` 的 `lightstar_session` Cookie，登录方式包括邮箱密码与 WebAuthn 通行密钥。登录页已经绘制了“微软”“Google”“微信”等第三方登录按钮，但仅为占位提示，微软登录路由尚未实现。控制台已提供“账户体系 → 第三方登录”配置页，可保存 Microsoft OAuth 客户端参数（客户端密钥加密存库、只返回是否已设置），对应表 `oauth_provider_settings` 与迁移 `0008_oauth_settings.sql`。
 
 本方案接入 **Microsoft identity platform（Microsoft Entra ID，含个人 Microsoft 账户）**，基于 OIDC v2.0 授权码流程：
 
@@ -77,10 +77,11 @@
    - 生产：`https://<domain>/api/auth/microsoft/callback`
    - 本地 Vite 开发：`http://localhost:5173/api/auth/microsoft/callback`（经 Vite `/api` 代理到后端 `127.0.0.1:8080`）
    - 本地 Docker / 直接访问后端：`http://localhost:8080/api/auth/microsoft/callback`
-   - 生产回调地址必须使用 HTTPS，并与 `MICROSOFT_REDIRECT_URI` 以及 Azure 注册值完全一致。
+   - 回调地址由管理员在控制台「账户体系 → 第三方登录」填写；生产必须使用 HTTPS，并与 Azure 注册值完全一致（不允许带查询参数或片段）。
 
 3. **客户端密钥**
    - 首期使用 Client Secret；生产也可改用证书（客户端断言），实现时需评估配置与轮换复杂度。
+   - 密钥在控制台填写后使用共享密钥 `MAIL_SETTINGS_KEY` 加密存入 `oauth_provider_settings.client_secret_enc`，接口不会回显；轮换时填写新密钥覆盖即可。
    - 记录密钥过期时间并纳入运维提醒，避免过期导致全部微软登录失败。
 
 4. **API 权限**
@@ -88,45 +89,42 @@
    - 默认无需管理员同意；如果租户策略限制用户同意，则由管理员在租户内完成授权。
 
 5. **本地与生产配置**
-   - 本地开发需在 `server/.env` 填入 Client ID、Client Secret 与回调地址。
-   - 生产在 `deploy/.env` 中配置，注意 `COOKIE_SECURE=true` 且站点为 HTTPS。
+   - OAuth 参数在控制台配置并存库，不需要再写 `MICROSOFT_*` 环境变量；本地与生产共用同一套表结构。
+   - 仅需在 `server/.env` / `deploy/.env` 配置 `MAIL_SETTINGS_KEY`（32 字节 base64），用于加密保存 OAuth 客户端密钥与邮件密钥；生产同时确认 `COOKIE_SECURE=true` 且站点为 HTTPS。
    - `.env`、`deploy/.env.local` 均不提交仓库；示例模板只保留空值。
 
-## 5. 配置项
+## 5. 控制台配置与配置项
 
-在 `server/src/config.rs` 增加配置，并在 `server/.env.example`、`deploy/.env.example`、`deploy/.env.local.example` 中补充模板：
+OAuth 配置存于 `oauth_provider_settings`（迁移 `0008_oauth_settings.sql`），由控制台「账户体系 → 第三方登录」或管理接口维护，保存后生效，无需为 OAuth 单独配置环境变量。客户端密钥与邮件密钥共用 `MAIL_SETTINGS_KEY` 加密。
 
-```env
-# Microsoft OAuth（Client ID / Secret 或 Redirect URI 留空则关闭入口）
-MICROSOFT_CLIENT_ID=
-MICROSOFT_CLIENT_SECRET=
-# common / consumers / organizations / 具体租户 UUID
-MICROSOFT_TENANT=common
-# 生产必须与 Azure 应用注册完全一致
-MICROSOFT_REDIRECT_URI=https://example.com/api/auth/microsoft/callback
-# 可选：额外限制允许的租户 ID，逗号分隔；为空表示不额外限制
-MICROSOFT_ALLOWED_TENANTS=
-```
+| 配置项 | 数据库列 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| 启用开关 | `enabled` | `false` | 启用前必须已填写客户端 ID、客户端密钥与回调地址 |
+| 客户端 ID | `client_id` | 空 | Azure 应用（客户端）ID，必须为合法 UUID |
+| 客户端密钥 | `client_secret_enc` | `NULL` | 加密密文（`v1:<nonce>:<ciphertext>`）；接口只返回 `client_secret_set` |
+| 租户范围 | `tenant` | `common` | 授权与 Token 端点使用的租户段：`common`、`consumers`、`organizations` 或租户 UUID |
+| 回调地址 | `redirect_uri` | 空 | 必须为绝对 URL，路径固定为 `/api/auth/microsoft/callback`；除本地 `localhost` / `127.0.0.1` / `::1` 外必须 HTTPS；不允许用户名密码、查询参数或 `#` 片段 |
+| 允许租户 | `allowed_tenants` | 空 | 逗号分隔的租户 ID 白名单（保存时规范化去重）；空表示不额外限制；个人账户固定消费者租户为 `9188040d-6c67-4c5b-b112-36a304b66dad` |
 
-| 配置项 | 默认值 | 说明 |
-| --- | --- | --- |
-| `MICROSOFT_CLIENT_ID` | 空 | Azure 应用（客户端）ID |
-| `MICROSOFT_CLIENT_SECRET` | 空 | 客户端密钥；只存在于服务端，禁止写日志 |
-| `MICROSOFT_TENANT` | `common` | 授权与 Token 端点使用的租户段：`common`、`consumers`、`organizations` 或租户 UUID |
-| `MICROSOFT_REDIRECT_URI` | 空 | 必须为绝对 URL，并与 Azure 注册值完全匹配；除本地 `localhost` / `127.0.0.1` 外要求 HTTPS |
-| `MICROSOFT_ALLOWED_TENANTS` | 空 | 允许的租户 ID 白名单；个人账户固定消费者租户为 `9188040d-6c67-4c5b-b112-36a304b66dad` |
+管理接口与权限：
 
-启用规则：
+- `GET /api/admin/oauth`：需要 `oauth:settings:read`，返回 `{ "providers": [...] }`；每个 provider 仅包含配置字段与 `client_secret_set` 布尔值，绝不返回明文。
+- `PATCH /api/admin/oauth/{provider}`：需要 `oauth:settings:write`（当前仅 `microsoft`），按字段部分更新。密钥字段 `client_secret` 省略或为 `null` 表示保持不变，空字符串表示清除，非空表示替换；更新写入审计事件 `oauth_settings_updated`，详情不含密钥。
+- `oauth:settings:read` / `oauth:settings:write` 由迁移 `0008` 授予 `admin`，`super` 按角色层级继承；其他角色可通过个人 allow 获得。
+- 控制台入口为「账户体系 → 第三方登录」，对应组件 `front/src/components/console/OAuthPanel.vue`。
 
-- `MICROSOFT_CLIENT_ID`、`MICROSOFT_CLIENT_SECRET`、`MICROSOFT_REDIRECT_URI` 任一为空，则视为未启用微软登录。
-- 未启用时：`GET /api/auth/providers` 不返回 `microsoft`；前端不显示可点击入口；直接访问 start / callback 时 302 回 `/auth/login?oauth_error=oauth_disabled`。
-- `MICROSOFT_TENANT` 只允许上述取值或合法 UUID；配置非法时启动报错或明确禁用，不能静默降级。
-- 若 `MICROSOFT_TENANT` 为具体租户 UUID，则实际允许租户固定为该租户；若配置了 `MICROSOFT_ALLOWED_TENANTS`，两者应一致，否则启动校验失败更安全。
+启用与校验规则（服务端在保存时校验）：
+
+- `enabled = true` 时，`client_id`、已保存的客户端密钥与 `redirect_uri` 必须齐全，否则返回 400。
+- 保存密钥需要服务器配置 `MAIL_SETTINGS_KEY`；未配置时拒绝保存，避免把明文写入数据库。
+- `client_id` 必须为 UUID；`tenant` 只允许 `common`、`consumers`、`organizations` 或租户 UUID。
+- 若 `tenant` 为具体租户 UUID 且配置了 `allowed_tenants`，两者必须一致；`allowed_tenants` 每项必须为 UUID。
+- 未启用时（登录流程实现后）：`GET /api/auth/providers` 不返回 `microsoft`；前端不显示可点击入口；直接访问 start / callback 时 302 回 `/auth/login?oauth_error=oauth_disabled`。
 - 回调地址不根据请求 `Host` 动态拼接，避免代理 Host 头注入或与 Azure 注册不一致。
 
 ## 6. 数据模型
 
-当前迁移编号到 `0007_audit_logs_read.sql`，拟新增 `server/migrations/0008_oauth_identities.sql`：
+迁移 `0008_oauth_settings.sql` 已创建 `oauth_provider_settings` 与配置权限；身份表拟在后续迁移 `server/migrations/0009_oauth_identities.sql` 中新增：
 
 ```sql
 CREATE TABLE IF NOT EXISTS user_oauth_identities (
@@ -166,15 +164,18 @@ CREATE INDEX IF NOT EXISTS user_oauth_identities_user_idx
 
 ### 7.1 模块划分
 
-拟新增：
+相关模块（已实现配置管理，其余待实现）：
 
 | 文件 | 职责 |
 | --- | --- |
-| `server/src/oauth/mod.rs` | OAuth 通用错误码、state 存储、PKCE 生成、Provider 抽象 |
-| `server/src/oauth/microsoft.rs` | 微软端点、authorize URL、Token 交换、ID Token / JWKS 校验、邮箱解析 |
-| `server/src/oauth/state.rs` | OAuth 一次性状态：内存 / Redis 双后端（也可扩展 `FlowStore`） |
-| `server/src/api/oauth.rs` | HTTP 路由处理器：providers、start、callback、link、unlink |
-| `server/src/repo/oauth.rs` | OAuth 身份查询、创建、绑定、解绑及事务处理 |
+| `server/src/secret.rs` | **已实现**：控制台敏感设置加解密（邮件密钥 / OAuth 客户端密钥，XChaCha20Poly1305） |
+| `server/src/api/oauth.rs` | **已实现**：管理端配置接口 `GET /api/admin/oauth`、`PATCH /api/admin/oauth/{provider}`；登录流程的 providers / start / callback / link / unlink 待实现（可另建 `api/oauth_auth.rs`） |
+| `server/src/repo/oauth.rs` | **已实现**：配置读写；待扩展身份查询、创建、绑定、解绑及事务处理 |
+| `server/src/oauth/mod.rs` | 计划：OAuth 通用错误码、state 存储、PKCE 生成、Provider 抽象 |
+| `server/src/oauth/microsoft.rs` | 计划：微软端点、authorize URL、Token 交换、ID Token / JWKS 校验、邮箱解析 |
+| `server/src/oauth/state.rs` | 计划：OAuth 一次性状态：内存 / Redis 双后端（也可扩展 `FlowStore`） |
+
+实现登录流程时，运行时配置从 `oauth_provider_settings` 读取，不再引入 `MICROSOFT_*` 环境变量。
 
 依赖评估：
 
@@ -197,9 +198,9 @@ CREATE INDEX IF NOT EXISTS user_oauth_identities_user_idx
 
 | 参数 | 值 |
 | --- | --- |
-| `client_id` | `MICROSOFT_CLIENT_ID` |
+| `client_id` | `oauth_provider_settings.client_id` |
 | `response_type` | `code` |
-| `redirect_uri` | `MICROSOFT_REDIRECT_URI` |
+| `redirect_uri` | `oauth_provider_settings.redirect_uri` |
 | `response_mode` | `query` |
 | `scope` | `openid profile email`（启用 Graph 兜底时追加 `User.Read`） |
 | `state` | 随机 state |
@@ -213,16 +214,16 @@ ID Token 校验规则：
 
 1. 头部 `alg` 只允许 `RS256`，拒绝 `none` 与其他算法；按 `kid` 在 JWKS 中查找公钥。
 2. 校验签名；JWKS 在进程内缓存（例如 24 小时），遇到未知 `kid` 时刷新一次并设置刷新冷却，避免被恶意 `kid` 触发高频外呼。
-3. `aud` 必须等于 `MICROSOFT_CLIENT_ID`（若为数组，必须仅包含该值或按严格规则匹配）。
+3. `aud` 必须等于配置的 `client_id`（若为数组，必须仅包含该值或按严格规则匹配）。
 4. `iss` 必须等于 `https://login.microsoftonline.com/{tid}/v2.0`；`tid` 从已验签的 Token 中读取，不能无条件信任未验证声明做授权判断。
 5. 校验 `exp`、`nbf`（允许约 60 秒时钟偏差），`iat` 异常时记录但不作为唯一依据。
 6. `nonce` 必须与发起授权时保存的 nonce 完全一致。
 7. 租户策略：
-   - `MICROSOFT_TENANT = common`：允许组织租户与个人消费者租户；个人账户 `tid` 为 `9188040d-6c67-4c5b-b112-36a304b66dad`。
+   - `tenant = common`：允许组织租户与个人消费者租户；个人账户 `tid` 为 `9188040d-6c67-4c5b-b112-36a304b66dad`。
    - `consumers`：只允许个人消费者租户。
    - `organizations`：只允许组织租户，不接受消费者租户。
    - 具体租户 UUID：只允许该租户。
-   - `MICROSOFT_ALLOWED_TENANTS` 非空时，`tid` 必须命中白名单。
+   - `allowed_tenants` 非空时，`tid` 必须命中白名单。
 8. `oid` 必填；`tid` 必填；缺失时拒绝并记录不含 Token 的错误日志。
 
 身份资料解析：
@@ -399,11 +400,14 @@ ID Token 校验规则：
 - [ ] 解绑时检查最后一种登录方式。
 - [ ] 发起、回调按 IP 限流，且不与密码 / 通行密钥账户锁定混用。
 - [ ] 生产使用 HTTPS，Cookie `Secure` 开启，重定向 URI 与 Azure 注册完全一致。
-- [ ] Client Secret 仅存于环境变量，不提交仓库、不打印日志，并设置过期提醒。
+- [x] 客户端密钥经 `MAIL_SETTINGS_KEY` 加密存入 `oauth_provider_settings`，接口只返回 `client_secret_set`，不进入日志、审计或前端响应；仍提醒管理员在 Azure 侧设置过期提醒。
+- [x] 配置管理接口按 `oauth:settings:read` / `oauth:settings:write` 鉴权，写操作记录审计且不包含密钥。
 
 ## 10. 测试计划
 
 后端单元 / 集成测试（尽量使用本地 mock OIDC 服务与测试数据库，不依赖真实微软）：
+
+配置管理已覆盖单元测试：客户端 ID / 租户 / 允许租户 / 回调地址规范化与非法值拒绝、启用必填校验、`secret` 模块加解密往返与缺少密钥失败；待补充真实 PostgreSQL 集成测试验证权限、审计与密钥不回显。
 
 - state 生成、过期、重复使用、Cookie 不匹配拒绝。
 - PKCE verifier / challenge 校验与错误 verifier 拒绝。
@@ -419,26 +423,30 @@ ID Token 校验规则：
 
 ## 11. 文档与部署同步
 
-实现时同步更新：
+已完成（配置管理）：
 
-- `server/.env.example`、`deploy/.env.example`、`deploy/.env.local.example` 增加微软 OAuth 配置模板。
-- `README.md` 配置说明表与功能说明补充微软登录；部署文档说明 Azure 回调地址与 HTTPS 要求。
-- `docs/auth-bff.md` 增加第三方登录章节或链接到本文。
-- `docs/architecture.md` 目录结构补充 `oauth/` 模块与迁移表。
-- 本文状态从“方案设计”改为“已实现”，记录实际实现差异。
+- `server/.env.example`、`deploy/.env.example`、`deploy/.env.local.example` 补充 `MAIL_SETTINGS_KEY` 用于加密 OAuth 客户端密钥的说明，不再增加 `MICROSOFT_*` 环境变量。
+- `README.md`、`docs/auth-bff.md`、`docs/architecture.md` 已同步控制台第三方登录配置、权限、审计、数据表与共享加密模块说明。
+
+实现登录流程时继续更新：
+
+- 同步本文状态与第 5、6、7 节，记录实际实现差异；部署文档补充 Azure 回调地址与 HTTPS 要求。
+- 前端登录页、账户页与 `api.ts` 文档说明；`docs/architecture.md` 补充 `oauth/` 模块与 `0009` 迁移。
 
 ## 12. 实施顺序
 
-1. 完成 Azure 应用注册与本地 / 生产回调 URI 配置。
-2. 扩展 `Config` 与环境变量模板、启动校验；新增 `0008_oauth_identities.sql` 迁移与 `repo::oauth`。
-3. 实现 OAuth state 存储、微软 OIDC 客户端（authorize URL / Token 交换 / ID Token 与 JWKS 校验）。
-4. 实现 `/api/auth/providers`、`start`、`callback`、`link/start`、`identities` 与解绑接口，接入会话、限流与审计。
-5. 确定并实现无密码账户的初始密码 / 注销兼容方案。
-6. 前端登录页接入真实微软跳转与错误提示；账户页增加第三方登录绑定管理。
-7. 补充测试、联调个人与组织账户，执行 `cargo test`、`npm run build`，更新文档并提交 `develop`。
+1. [已完成] 控制台第三方登录配置页、`0008_oauth_settings.sql`、`oauth_provider_settings`、配置管理接口、权限与审计。
+2. 完成 Azure 应用注册，并在控制台填写本地 / 生产回调 URI 与客户端参数。
+3. 新增 `0009_oauth_identities.sql` 迁移与 `repo::oauth` 身份读写。
+4. 实现 OAuth state 存储、微软 OIDC 客户端（authorize URL / Token 交换 / ID Token 与 JWKS 校验），配置从 `oauth_provider_settings` 读取。
+5. 实现 `/api/auth/providers`、`start`、`callback`、`link/start`、`identities` 与解绑接口，接入会话、限流与审计。
+6. 确定并实现无密码账户的初始密码 / 注销兼容方案。
+7. 前端登录页接入真实微软跳转与错误提示；账户页增加第三方登录绑定管理。
+8. 补充测试、联调个人与组织账户，执行 `cargo test`、`npm run build`，更新文档并提交 `develop`。
 
 ## 13. 验收标准
 
+- 已可在控制台「第三方登录」配置 Microsoft 参数；客户端密钥加密保存、只返回是否已设置且不回显。
 - 未配置微软凭据时，登录页不显示可点击的微软入口，直接访问 OAuth 路由得到明确错误提示。
 - 配置完成后，个人 Microsoft 账户与工作 / 学校账户均可在允许的租户策略下完成登录。
 - 首次登录自动创建无密码普通用户；已有本地邮箱不自动合并。

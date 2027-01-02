@@ -8,6 +8,8 @@ import {
   type AuditLogListResponse,
   type MailSettingsUpdate,
   type MailSettingsView,
+  type OAuthProviderSettingsUpdate,
+  type OAuthProviderSettingsView,
   type PostCategory,
   type PostCategoryBrief,
   type PostCategoryInput,
@@ -375,6 +377,32 @@ function unconfiguredMailSettings(): MailSettingsView {
   }
 }
 
+export const DEMO_OAUTH_SETTINGS: OAuthProviderSettingsView = {
+  provider: 'microsoft',
+  enabled: true,
+  client_id: '11111111-2222-4333-8444-555555555555',
+  client_secret_set: true,
+  tenant: 'common',
+  redirect_uri: 'http://localhost:5173/api/auth/microsoft/callback',
+  allowed_tenants: '',
+  updated_at: isoDaysAgo(1),
+  updated_by: userId(1),
+}
+
+function unconfiguredOAuthSettings(): OAuthProviderSettingsView {
+  return {
+    provider: 'microsoft',
+    enabled: false,
+    client_id: '',
+    client_secret_set: false,
+    tenant: 'common',
+    redirect_uri: '',
+    allowed_tenants: '',
+    updated_at: null,
+    updated_by: null,
+  }
+}
+
 /** 静态 Markdown 渲染结果示例，覆盖 MarkdownContent 的全部排版元素。 */
 export const DEMO_MARKDOWN_HTML = `
 <h1>Markdown 内容展示</h1>
@@ -414,6 +442,8 @@ interface ExampleOriginalApi {
   mailSettings: typeof api.mailSettings
   updateMailSettings: typeof api.updateMailSettings
   sendTestMail: typeof api.sendTestMail
+  oauthSettings: typeof api.oauthSettings
+  updateOAuthSettings: typeof api.updateOAuthSettings
   postCategories: typeof api.postCategories
   adminPostCategories: typeof api.adminPostCategories
   createPostCategory: typeof api.createPostCategory
@@ -434,6 +464,8 @@ function originalApi(): ExampleOriginalApi {
       mailSettings: api.mailSettings,
       updateMailSettings: api.updateMailSettings,
       sendTestMail: api.sendTestMail,
+      oauthSettings: api.oauthSettings,
+      updateOAuthSettings: api.updateOAuthSettings,
       postCategories: api.postCategories,
       adminPostCategories: api.adminPostCategories,
       createPostCategory: api.createPostCategory,
@@ -462,6 +494,7 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
 
   const state = {
     mail: { ...DEMO_MAIL_SETTINGS } as MailSettingsView,
+    oauth: { ...DEMO_OAUTH_SETTINGS } as OAuthProviderSettingsView,
     categories: DEMO_CATEGORIES.map((category) => ({ ...category })) as PostCategory[],
     posts: DEMO_POSTS.map((post) => ({
       ...post,
@@ -522,6 +555,37 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
       ok: true,
       delivered: 'dev_logged',
     }))
+
+  api.oauthSettings = () =>
+    respond(() => ({
+      providers: [
+        getScenario() === 'empty' ? unconfiguredOAuthSettings() : { ...state.oauth },
+      ],
+    }))
+
+  api.updateOAuthSettings = (provider: string, payload: Partial<OAuthProviderSettingsUpdate>) =>
+    respond(() => {
+      if (provider !== 'microsoft') {
+        throw new ApiError('演示错误：未找到该第三方登录配置。', 404, 'not_found')
+      }
+      const current = getScenario() === 'empty' ? unconfiguredOAuthSettings() : state.oauth
+      const next: OAuthProviderSettingsView = {
+        provider: current.provider,
+        enabled: payload.enabled ?? current.enabled,
+        client_id: payload.client_id ?? current.client_id,
+        client_secret_set:
+          payload.client_secret !== undefined
+            ? Boolean(payload.client_secret.trim())
+            : current.client_secret_set,
+        tenant: payload.tenant ?? current.tenant,
+        redirect_uri: payload.redirect_uri ?? current.redirect_uri,
+        allowed_tenants: payload.allowed_tenants ?? current.allowed_tenants,
+        updated_at: new Date().toISOString(),
+        updated_by: userId(1),
+      }
+      state.oauth = next
+      return { ...next }
+    })
 
   api.postCategories = () =>
     respond(() => ({
@@ -684,6 +748,8 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
     api.mailSettings = original.mailSettings
     api.updateMailSettings = original.updateMailSettings
     api.sendTestMail = original.sendTestMail
+    api.oauthSettings = original.oauthSettings
+    api.updateOAuthSettings = original.updateOAuthSettings
     api.postCategories = original.postCategories
     api.adminPostCategories = original.adminPostCategories
     api.createPostCategory = original.createPostCategory

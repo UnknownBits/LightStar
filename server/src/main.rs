@@ -18,6 +18,7 @@ mod post_tests;
 mod redis_conn;
 mod repo;
 mod routes;
+mod secret;
 mod session;
 mod state;
 
@@ -76,10 +77,10 @@ async fn main() -> anyhow::Result<()> {
 
     bootstrap::ensure_super(&db, cfg.super_email.as_deref()).await?;
 
-    let mail_settings_key = mailer::parse_mail_settings_key(cfg.mail_settings_key.clone())
+    let settings_key = secret::parse_key(cfg.mail_settings_key.clone())
         .map_err(|err| anyhow::anyhow!("MAIL_SETTINGS_KEY 配置错误：{err}"))?;
-    if mail_settings_key.is_none() {
-        tracing::warn!("MAIL_SETTINGS_KEY 未配置：无法在控制台保存或读取邮件密钥");
+    if settings_key.is_none() {
+        tracing::warn!("MAIL_SETTINGS_KEY 未配置：无法在控制台保存或读取邮件与第三方登录密钥");
     }
 
     let mut allowed_origins = vec![cfg.rp_origin.as_str().trim_end_matches('/').to_string()];
@@ -145,7 +146,7 @@ async fn main() -> anyhow::Result<()> {
         content_limiter,
         cookie_secure: cfg.cookie_secure,
         mailer: Some(Arc::new(mailer::Mailer::new())),
-        mail_settings_key,
+        settings_key,
         rp_id: cfg.rp_id.clone(),
         rp_name: cfg.rp_name.clone(),
         allowed_origins,

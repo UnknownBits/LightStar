@@ -51,7 +51,7 @@ pub(super) async fn issue_code(
 
 async fn load_settings_async(state: &AppState) -> ApiResult<MailSettings> {
     let row = repo::mail_settings(&state.db).await?;
-    MailSettings::decrypt(row, state.mail_settings_key.as_ref())
+    MailSettings::decrypt(row, state.settings_key.as_ref())
 }
 
 /// 发送验证码（当前已登录用户）。新注册账户登录后即可在账户页触发。
@@ -265,12 +265,12 @@ pub async fn update_mail_settings(
 
     let smtp_password_enc = match req.smtp_password {
         Some(v) if v.is_empty() => None,
-        Some(v) => Some(mailer::encrypt(&v, state.mail_settings_key.as_ref())?),
+        Some(v) => Some(crate::secret::encrypt(&v, state.settings_key.as_ref())?),
         None => current.smtp_password_enc,
     };
     let api_key_enc = match req.api_key {
         Some(v) if v.is_empty() => None,
-        Some(v) => Some(mailer::encrypt(&v, state.mail_settings_key.as_ref())?),
+        Some(v) => Some(crate::secret::encrypt(&v, state.settings_key.as_ref())?),
         None => current.api_key_enc,
     };
 

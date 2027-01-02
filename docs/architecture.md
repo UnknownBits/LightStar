@@ -6,7 +6,7 @@
 
 - 后端：Rust + Axum + sqlx（PostgreSQL），Redis 存会话、WebAuthn 挑战与限流计数
 - 前端：Vue 3 + Vite + Pinia + Vue Router，TypeScript
-- 认证：HttpOnly Cookie 会话；密码 + 邮箱验证码 + WebAuthn 通行密钥
+- 认证：HttpOnly Cookie 会话；密码 + 邮箱验证码 + WebAuthn 通行密钥；第三方登录（Microsoft OAuth）仅提供控制台配置管理，登录流程待实现
 - 授权：四级角色（user / moderator / admin / super）+ 权限目录 + 个人 allow/deny
 - 社区：板块 + 帖子 + 扁平评论，游客可读；Markdown 服务端渲染与清洗
 
@@ -22,6 +22,7 @@ server/src/
 │   ├── account.rs   注册 / 登录 / 会话 / 资料 / 注销
 │   ├── audit.rs     审计日志只读查询（事件/用户筛选、游标分页）
 │   ├── email.rs     验证码、邮件设置、测试邮件
+│   ├── oauth.rs     第三方登录（Microsoft OAuth）配置管理
 │   ├── passkeys.rs  通行密钥注册与登录
 │   ├── permissions.rs 角色与权限管理
 │   ├── notes.rs     笔记
@@ -34,6 +35,7 @@ server/src/
 │   ├── users.rs         账户读写
 │   ├── authorization.rs 授权快照、角色/覆盖、super 引导
 │   ├── mail.rs          邮件配置与验证码
+│   ├── oauth.rs         第三方登录配置读写
 │   ├── passkeys.rs      通行密钥
 │   ├── notes.rs         笔记
 │   ├── post_categories.rs 板块查询与更新（slug 不可改）
@@ -44,7 +46,8 @@ server/src/
 ├── content.rs       文本规范化、摘要、Markdown 安全渲染
 ├── content_limit.rs 内容写入限流（内存 / Redis，fail-open）
 ├── passkey.rs       WebAuthn 注册 / 断言校验（ES256/RS256/EdDSA，attestation=none）
-├── mailer/          SMTP 与邮件服务商 API，密钥加解密
+├── mailer/          SMTP 与邮件服务商 API
+├── secret.rs        控制台敏感设置加解密（邮件密钥 / OAuth 客户端密钥，XChaCha20Poly1305）
 ├── session/         会话存储（内存 / Redis）
 ├── flow.rs          WebAuthn 挑战存储（内存 / Redis）
 ├── login_limit.rs   登录失败限流（密码 / 通行密钥，内存 / Redis，账户 + IP 双维度）
@@ -74,7 +77,7 @@ front/src/
 │   ├── ui/           通用 UI（Card、UAlert、UBadge、UButton、UChart、UEmptyState、UField、ULink、ULoading、USegmented、PageHeader）
 │   ├── layout/       顶部导航与搜索（Bar、MenuItem、SearchBox）
 │   ├── posts/        帖子卡片、Markdown 内容展示
-│   └── console/      控制台概览 Dashboard（统计卡片、折线/环形图、目标进度、近期用户与动态）与独立面板（用户列表、邮件设置、帖子管理、帖子板块、审计日志）
+│   └── console/      控制台概览 Dashboard（统计卡片、折线/环形图、目标进度、近期用户与动态）与独立面板（用户列表、邮件设置、第三方登录、帖子管理、帖子板块、审计日志）
 ├── assets/patterns.css 跨页面复用的布局模式（列表、表格、工具栏、搜索框、加载更多等）
 └── utils/            账户状态文案、审计事件文案、帖子状态文案、ECharts 按需注册、WebAuthn 辅助、BEM 工具、UI 色调类型
 ```
@@ -111,6 +114,7 @@ front/src/
 | `user_notes` | 笔记 |
 | `email_verifications` | 邮箱验证码哈希与限流记录 |
 | `mail_settings` | 邮件通道单例配置（密钥加密） |
+| `oauth_provider_settings` | 第三方登录配置（当前仅 `microsoft`；客户端密钥加密，接口只返回是否已设置） |
 | `audit_logs` | 安全审计事件；账户状态变化由 `0005` 触发器写入，覆盖直接 SQL 修改 |
 | `post_categories` | 帖子板块（软停用，slug 不可改，可按权限限制发帖） |
 | `posts` | 帖子（Markdown 源文、状态 published/hidden/deleted、置顶/精华/评论锁） |

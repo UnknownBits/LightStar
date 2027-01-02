@@ -23,6 +23,8 @@ pub const AUDIT_POST_DELETED: &str = "post_deleted";
 pub const AUDIT_POST_COMMENT_MODERATED: &str = "post_comment_moderated";
 /// 管理端创建或修改帖子板块。
 pub const AUDIT_POST_CATEGORY_MANAGED: &str = "post_category_managed";
+/// 管理端修改第三方登录（OAuth）配置；详情不含客户端密钥。
+pub const AUDIT_OAUTH_SETTINGS_UPDATED: &str = "oauth_settings_updated";
 /// 由 `0005_account_status_audit.sql` 的触发器写入；当前仅测试与前端按事件名引用。
 #[allow(dead_code)]
 pub const AUDIT_ACCOUNT_STATUS_CHANGED: &str = "account_status_changed";
