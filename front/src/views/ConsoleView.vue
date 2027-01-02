@@ -453,13 +453,7 @@ onMounted(() => {
 
       <div class="console-column">
         <main class="console-main">
-          <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle">
-          <template #actions>
-            <div class="console__actions">
-              <ULink to="/account">我的账户 →</ULink>
-            </div>
-          </template>
-        </PageHeader>
+          <PageHeader :title="viewMeta.title" :description="viewMeta.subtitle"/>
 
         <UAlert v-if="error" variant="error" class="console__alert">{{ error }}</UAlert>
 
@@ -703,7 +697,7 @@ onMounted(() => {
 
 .sidebar__collapse {
   position: absolute;
-  top: 80px;
+  top: 16px;
   right: -12px;
   z-index: 5;
   display: inline-flex;
@@ -753,7 +747,8 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding-top: 16px;
+  /* 给顶部悬浮收起 / 展开按钮留出独立空间，避免与导航按钮重叠 */
+  padding-top: 48px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -842,6 +837,7 @@ onMounted(() => {
 @media (max-width: 760px) {
   .sidebar { flex-basis: 64px; width: 64px; }
   .sidebar__collapse { display: none; }
+  .sidebar__nav { padding-top: 16px; }
   .sidebar__group-title, .sidebar__label, .sidebar__footer { display: none; }
   .sidebar__item { justify-content: center; }
   .console__actions .u-link { display: none; }
