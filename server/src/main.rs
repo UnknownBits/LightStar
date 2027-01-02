@@ -7,6 +7,8 @@ mod content_limit;
 mod db;
 mod error;
 mod flow;
+#[cfg(test)]
+mod friend_tests;
 mod login_limit;
 mod mailer;
 mod models;

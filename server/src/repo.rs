@@ -5,6 +5,8 @@
 
 mod audit;
 mod authorization;
+mod follows;
+mod friends;
 mod mail;
 mod notes;
 mod oauth;
@@ -16,6 +18,8 @@ mod users;
 
 pub use audit::*;
 pub use authorization::*;
+pub use follows::*;
+pub use friends::*;
 pub use mail::*;
 pub use notes::*;
 pub use oauth::*;

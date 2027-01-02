@@ -192,6 +192,7 @@ export interface PostListResponse {
 export interface PostListParams {
   category?: string
   author?: string
+  feed?: 'all' | 'following'
   sort?: 'latest' | 'active'
   limit?: number
   cursor?: string
@@ -223,6 +224,103 @@ export interface UserProfile {
   display_name: string
   created_at?: string | null
   last_login_at?: string | null
+  followers_count?: number
+  following_count?: number
+}
+
+/** 社交关系中的公开用户摘要，仅含昵称与 ID。 */
+export interface SocialUser {
+  id: string
+  display_name: string
+}
+
+export interface FollowStatus {
+  following: boolean
+  followed_by: boolean
+  mutual: boolean
+}
+
+export interface FollowListResponse {
+  users: SocialUser[]
+  next_cursor: string | null
+}
+
+export type FriendRequestPolicy = 'everyone' | 'nobody'
+
+export interface FriendSummary {
+  friends: number
+  incoming: number
+  outgoing: number
+  blocks: number
+  request_policy: FriendRequestPolicy
+}
+
+export type FriendshipStatus =
+  | 'self'
+  | 'none'
+  | 'outgoing_pending'
+  | 'incoming_pending'
+  | 'friends'
+  | 'blocked_by_me'
+
+export interface FriendStatusResponse {
+  status: FriendshipStatus
+  relationship_id: string | null
+}
+
+export interface FriendListItem {
+  relationship_id: string
+  user: SocialUser
+  since: string | null
+}
+
+export interface FriendRequestItem {
+  relationship_id: string
+  user: SocialUser
+  message: string | null
+  created_at: string
+}
+
+export interface FriendBlockItem {
+  user: SocialUser
+  blocked_at: string
+}
+
+export interface FriendListResponse {
+  friends: FriendListItem[]
+  next_cursor: string | null
+}
+
+export interface FriendRequestListResponse {
+  requests: FriendRequestItem[]
+  next_cursor: string | null
+}
+
+export interface FriendBlockListResponse {
+  blocks: FriendBlockItem[]
+  next_cursor: string | null
+}
+
+export interface FriendRequestResult {
+  status: 'pending' | 'accepted'
+  relationship: {
+    relationship_id: string
+    status: string
+    direction: 'incoming' | 'outgoing'
+    user: SocialUser
+    message: string | null
+    created_at: string
+    updated_at: string
+  }
+}
+
+export interface FriendSettings {
+  request_policy: FriendRequestPolicy
+}
+
+export interface PageQueryParams {
+  limit?: number
+  cursor?: string
 }
 
 interface RequestOptions {
@@ -429,6 +527,49 @@ export const api = {
       `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/moderate`,
       { action },
     ),
+
+  // ---------------------------------------------------------------- 关注与好友
+  followStatus: (uid: string) =>
+    request<FollowStatus>(`/user/follows/status/${encodeURIComponent(uid)}`),
+  followUser: (uid: string) =>
+    post<{ ok: boolean }>(`/user/follows/${encodeURIComponent(uid)}`, {}),
+  unfollowUser: (uid: string) =>
+    request<{ ok: boolean }>(`/user/follows/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+    }),
+  userFollowers: (uid: string, params: PageQueryParams = {}) =>
+    request<FollowListResponse>(`/users/${encodeURIComponent(uid)}/followers${toQuery({ ...params })}`),
+  userFollowing: (uid: string, params: PageQueryParams = {}) =>
+    request<FollowListResponse>(`/users/${encodeURIComponent(uid)}/following${toQuery({ ...params })}`),
+
+  friendSummary: () => request<FriendSummary>('/friends/summary'),
+  listFriends: (params: PageQueryParams = {}) =>
+    request<FriendListResponse>(`/friends${toQuery({ ...params })}`),
+  listFriendRequests: (params: PageQueryParams & { direction: 'incoming' | 'outgoing' }) =>
+    request<FriendRequestListResponse>(`/friends/requests${toQuery({ ...params })}`),
+  listFriendBlocks: (params: PageQueryParams = {}) =>
+    request<FriendBlockListResponse>(`/friends/blocks${toQuery({ ...params })}`),
+  friendStatus: (uid: string) =>
+    request<FriendStatusResponse>(`/friends/status/${encodeURIComponent(uid)}`),
+  friendSettings: () => request<FriendSettings>('/friends/settings'),
+  updateFriendSettings: (payload: FriendSettings) =>
+    request<FriendSettings>('/friends/settings', { method: 'PATCH', body: payload }),
+  sendFriendRequest: (payload: { user_id: string; message?: string }) =>
+    post<FriendRequestResult>('/friends/requests', payload),
+  acceptFriendRequest: (id: string) =>
+    post<{ friend: FriendListItem }>(`/friends/requests/${encodeURIComponent(id)}/accept`, {}),
+  declineFriendRequest: (id: string) =>
+    post<{ ok: boolean }>(`/friends/requests/${encodeURIComponent(id)}/decline`, {}),
+  cancelFriendRequest: (id: string) =>
+    request<{ ok: boolean }>(`/friends/requests/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  removeFriend: (uid: string) =>
+    request<{ ok: boolean }>(`/friends/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
+  blockUser: (uid: string) =>
+    request<{ ok: boolean }>(`/friends/blocks/${encodeURIComponent(uid)}`, { method: 'PUT' }),
+  unblockUser: (uid: string) =>
+    request<{ ok: boolean }>(`/friends/blocks/${encodeURIComponent(uid)}`, { method: 'DELETE' }),
 }
 
 export interface MailSettingsView {

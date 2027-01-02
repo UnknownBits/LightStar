@@ -32,6 +32,8 @@ pub async fn user_profile(
         "display_name": profile.display_name,
         "created_at": profile.created_at,
         "last_login_at": profile.last_login_at,
+        "followers_count": profile.followers_count,
+        "following_count": profile.following_count,
     })))
 }
 

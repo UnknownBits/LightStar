@@ -40,6 +40,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '用户主页', requiresAuth: true },
   },
   {
+    path: '/friends',
+    name: 'friends',
+    component: () => import('@/views/FriendsView.vue'),
+    meta: { title: '好友与关注', requiresAuth: true, permission: 'friend:manage' },
+  },
+  {
     path: '/posts',
     name: 'posts',
     component: () => import('@/views/PostsView.vue'),

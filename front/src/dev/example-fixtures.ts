@@ -6,15 +6,30 @@ import {
   type AuditLogEntry,
   type AuditLogListParams,
   type AuditLogListResponse,
+  type FollowListResponse,
+  type FollowStatus,
+  type FriendBlockItem,
+  type FriendBlockListResponse,
+  type FriendListItem,
+  type FriendListResponse,
+  type FriendRequestItem,
+  type FriendRequestListResponse,
+  type FriendRequestPolicy,
+  type FriendRequestResult,
+  type FriendSettings,
+  type FriendStatusResponse,
+  type FriendSummary,
   type MailSettingsUpdate,
   type MailSettingsView,
   type OAuthProviderSettingsUpdate,
   type OAuthProviderSettingsView,
+  type PageQueryParams,
   type PostCategory,
   type PostCategoryBrief,
   type PostCategoryInput,
   type PostSummary,
   type Role,
+  type SocialUser,
 } from '@/api'
 
 /** 组件示例页中控制台面板共享的模拟场景。 */
@@ -53,6 +68,15 @@ function postId(n: number): string {
 
 function categoryId(n: number): string {
   return `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+function relationshipId(n: number): string {
+  return `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+function socialUser(n: number): SocialUser {
+  const seed = DEMO_USERS.find((user) => user.id === userId(n))
+  return { id: userId(n), display_name: seed?.display_name ?? `成员 ${n}` }
 }
 
 function demoUser(
@@ -403,6 +427,49 @@ function unconfiguredOAuthSettings(): OAuthProviderSettingsView {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 关注与好友示例数据                                                   */
+/* ------------------------------------------------------------------ */
+
+interface ExampleSocialState {
+  friends: FriendListItem[]
+  incoming: FriendRequestItem[]
+  outgoing: FriendRequestItem[]
+  blocks: FriendBlockItem[]
+  following: SocialUser[]
+  followers: SocialUser[]
+  requestPolicy: FriendRequestPolicy
+}
+
+function initialSocialState(): ExampleSocialState {
+  return {
+    friends: [
+      { relationship_id: relationshipId(1), user: socialUser(3), since: isoDaysAgo(5) },
+      { relationship_id: relationshipId(2), user: socialUser(11), since: isoDaysAgo(12) },
+    ],
+    incoming: [
+      {
+        relationship_id: relationshipId(3),
+        user: socialUser(2),
+        message: '一起开荒吗？',
+        created_at: isoHoursAgo(3),
+      },
+    ],
+    outgoing: [
+      {
+        relationship_id: relationshipId(4),
+        user: socialUser(5),
+        message: '想请教一下红石的问题',
+        created_at: isoHoursAgo(8),
+      },
+    ],
+    blocks: [{ user: socialUser(7), blocked_at: isoDaysAgo(2) }],
+    following: [socialUser(3), socialUser(6)],
+    followers: [socialUser(2), socialUser(1)],
+    requestPolicy: 'everyone',
+  }
+}
+
 /** 静态 Markdown 渲染结果示例，覆盖 MarkdownContent 的全部排版元素。 */
 export const DEMO_MARKDOWN_HTML = `
 <h1>Markdown 内容展示</h1>
@@ -452,6 +519,25 @@ interface ExampleOriginalApi {
   moderatePost: typeof api.moderatePost
   deletePost: typeof api.deletePost
   auditLogs: typeof api.auditLogs
+  followStatus: typeof api.followStatus
+  followUser: typeof api.followUser
+  unfollowUser: typeof api.unfollowUser
+  userFollowers: typeof api.userFollowers
+  userFollowing: typeof api.userFollowing
+  friendSummary: typeof api.friendSummary
+  listFriends: typeof api.listFriends
+  listFriendRequests: typeof api.listFriendRequests
+  listFriendBlocks: typeof api.listFriendBlocks
+  friendStatus: typeof api.friendStatus
+  friendSettings: typeof api.friendSettings
+  updateFriendSettings: typeof api.updateFriendSettings
+  sendFriendRequest: typeof api.sendFriendRequest
+  acceptFriendRequest: typeof api.acceptFriendRequest
+  declineFriendRequest: typeof api.declineFriendRequest
+  cancelFriendRequest: typeof api.cancelFriendRequest
+  removeFriend: typeof api.removeFriend
+  blockUser: typeof api.blockUser
+  unblockUser: typeof api.unblockUser
 }
 
 const globalState = globalThis as typeof globalThis & {
@@ -474,6 +560,25 @@ function originalApi(): ExampleOriginalApi {
       moderatePost: api.moderatePost,
       deletePost: api.deletePost,
       auditLogs: api.auditLogs,
+      followStatus: api.followStatus,
+      followUser: api.followUser,
+      unfollowUser: api.unfollowUser,
+      userFollowers: api.userFollowers,
+      userFollowing: api.userFollowing,
+      friendSummary: api.friendSummary,
+      listFriends: api.listFriends,
+      listFriendRequests: api.listFriendRequests,
+      listFriendBlocks: api.listFriendBlocks,
+      friendStatus: api.friendStatus,
+      friendSettings: api.friendSettings,
+      updateFriendSettings: api.updateFriendSettings,
+      sendFriendRequest: api.sendFriendRequest,
+      acceptFriendRequest: api.acceptFriendRequest,
+      declineFriendRequest: api.declineFriendRequest,
+      cancelFriendRequest: api.cancelFriendRequest,
+      removeFriend: api.removeFriend,
+      blockUser: api.blockUser,
+      unblockUser: api.unblockUser,
     }
   }
   return globalState.__lightstarExampleOriginalApi
@@ -505,9 +610,43 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
       ...log,
       detail: { ...log.detail },
     })) as AuditLogEntry[],
+    social: initialSocialState(),
   }
 
   let categorySequence = 10
+  let socialSequence = 20
+
+  function socialUserById(id: string): SocialUser {
+    const seed = DEMO_USERS.find((user) => user.id === id)
+    return { id, display_name: seed?.display_name ?? '示例成员' }
+  }
+
+  function paginateSocial<T>(items: T[], params: PageQueryParams) {
+    const offset = parseCursor(params.cursor)
+    const limit = Math.max(1, params.limit ?? 30)
+    const page = items.slice(offset, offset + limit)
+    const next = offset + page.length < items.length ? String(offset + page.length) : null
+    return { page, next }
+  }
+
+  function socialRelationshipPayload(
+    relationshipIdValue: string,
+    user: SocialUser,
+    message: string | null,
+    direction: 'incoming' | 'outgoing',
+    status = 'pending',
+  ) {
+    const nowIso = new Date().toISOString()
+    return {
+      relationship_id: relationshipIdValue,
+      status,
+      direction,
+      user: { ...user },
+      message,
+      created_at: nowIso,
+      updated_at: nowIso,
+    }
+  }
 
   function respond<T>(produce: () => T): Promise<T> {
     const scenario = getScenario()
@@ -713,6 +852,254 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
       return { ok: true }
     })
 
+  // ---------------------------------------------------------------- 关注与好友 mock
+
+  api.followStatus = (uid: string) =>
+    respond<FollowStatus>(() => {
+      const following = state.social.following.some((user) => user.id === uid)
+      const followed_by = state.social.followers.some((user) => user.id === uid)
+      return { following, followed_by, mutual: following && followed_by }
+    })
+
+  api.followUser = (uid: string) =>
+    respond<{ ok: boolean }>(() => {
+      const blocked = state.social.blocks.some((item) => item.user.id === uid)
+      if (blocked) throw new ApiError('暂时无法关注该用户', 403, 'forbidden')
+      if (!state.social.following.some((user) => user.id === uid)) {
+        state.social.following.push(socialUserById(uid))
+      }
+      return { ok: true }
+    })
+
+  api.unfollowUser = (uid: string) =>
+    respond<{ ok: boolean }>(() => {
+      if (state.social.friends.some((item) => item.user.id === uid)) {
+        throw new ApiError('已是好友，请先删除好友', 409, 'conflict')
+      }
+      state.social.following = state.social.following.filter((user) => user.id !== uid)
+      return { ok: true }
+    })
+
+  api.userFollowers = (_uid: string, params: PageQueryParams = {}) =>
+    respond<FollowListResponse>(() => {
+      if (getScenario() === 'empty') return { users: [], next_cursor: null }
+      const { page, next } = paginateSocial(state.social.followers, params)
+      return { users: page.map((user) => ({ ...user })), next_cursor: next }
+    })
+
+  api.userFollowing = (_uid: string, params: PageQueryParams = {}) =>
+    respond<FollowListResponse>(() => {
+      if (getScenario() === 'empty') return { users: [], next_cursor: null }
+      const { page, next } = paginateSocial(state.social.following, params)
+      return { users: page.map((user) => ({ ...user })), next_cursor: next }
+    })
+
+  api.friendSummary = () =>
+    respond<FriendSummary>(() => {
+      if (getScenario() === 'empty') {
+        return {
+          friends: 0,
+          incoming: 0,
+          outgoing: 0,
+          blocks: 0,
+          request_policy: state.social.requestPolicy,
+        }
+      }
+      return {
+        friends: state.social.friends.length,
+        incoming: state.social.incoming.length,
+        outgoing: state.social.outgoing.length,
+        blocks: state.social.blocks.length,
+        request_policy: state.social.requestPolicy,
+      }
+    })
+
+  api.listFriends = (params: PageQueryParams = {}) =>
+    respond<FriendListResponse>(() => {
+      if (getScenario() === 'empty') return { friends: [], next_cursor: null }
+      const { page, next } = paginateSocial(state.social.friends, params)
+      return {
+        friends: page.map((item) => ({ ...item, user: { ...item.user } })),
+        next_cursor: next,
+      }
+    })
+
+  api.listFriendRequests = (params: PageQueryParams & { direction: 'incoming' | 'outgoing' }) =>
+    respond<FriendRequestListResponse>(() => {
+      if (getScenario() === 'empty') return { requests: [], next_cursor: null }
+      const source = params.direction === 'incoming' ? state.social.incoming : state.social.outgoing
+      const { page, next } = paginateSocial(source, params)
+      return {
+        requests: page.map((item) => ({ ...item, user: { ...item.user } })),
+        next_cursor: next,
+      }
+    })
+
+  api.listFriendBlocks = (params: PageQueryParams = {}) =>
+    respond<FriendBlockListResponse>(() => {
+      if (getScenario() === 'empty') return { blocks: [], next_cursor: null }
+      const { page, next } = paginateSocial(state.social.blocks, params)
+      return {
+        blocks: page.map((item) => ({ ...item, user: { ...item.user } })),
+        next_cursor: next,
+      }
+    })
+
+  api.friendStatus = (uid: string) =>
+    respond<FriendStatusResponse>(() => {
+      const friend = state.social.friends.find((item) => item.user.id === uid)
+      if (friend) return { status: 'friends', relationship_id: friend.relationship_id }
+      const incoming = state.social.incoming.find((item) => item.user.id === uid)
+      if (incoming) return { status: 'incoming_pending', relationship_id: incoming.relationship_id }
+      const outgoing = state.social.outgoing.find((item) => item.user.id === uid)
+      if (outgoing) return { status: 'outgoing_pending', relationship_id: outgoing.relationship_id }
+      if (state.social.blocks.some((item) => item.user.id === uid)) {
+        const blocked = state.social.blocks.find((item) => item.user.id === uid)
+        return { status: 'blocked_by_me', relationship_id: blocked ? relationshipId(0) : null }
+      }
+      return { status: 'none', relationship_id: null }
+    })
+
+  api.friendSettings = () =>
+    respond<FriendSettings>(() => ({ request_policy: state.social.requestPolicy }))
+
+  api.updateFriendSettings = (payload: FriendSettings) =>
+    respond<FriendSettings>(() => {
+      state.social.requestPolicy = payload.request_policy
+      return { request_policy: payload.request_policy }
+    })
+
+  api.sendFriendRequest = (payload: { user_id: string; message?: string }) =>
+    respond<FriendRequestResult>(() => {
+      const user = socialUserById(payload.user_id)
+      const message = payload.message?.trim() || null
+      if (state.social.blocks.some((item) => item.user.id === payload.user_id)) {
+        throw new ApiError('暂时无法向该用户发送好友申请', 403, 'forbidden')
+      }
+      if (state.social.requestPolicy === 'nobody') {
+        throw new ApiError('暂时无法向该用户发送好友申请', 403, 'forbidden')
+      }
+      const existingFriend = state.social.friends.find((item) => item.user.id === payload.user_id)
+      if (existingFriend) {
+        return {
+          status: 'accepted',
+          relationship: {
+            ...socialRelationshipPayload(
+              existingFriend.relationship_id,
+              existingFriend.user,
+              null,
+              'outgoing',
+              'accepted',
+            ),
+          },
+        }
+      }
+      const incoming = state.social.incoming.find((item) => item.user.id === payload.user_id)
+      if (incoming) {
+        state.social.incoming = state.social.incoming.filter((item) => item !== incoming)
+        state.social.friends.push({
+          relationship_id: incoming.relationship_id,
+          user: { ...user },
+          since: new Date().toISOString(),
+        })
+        if (!state.social.following.some((item) => item.id === payload.user_id)) {
+          state.social.following.push(user)
+        }
+        return {
+          status: 'accepted',
+          relationship: socialRelationshipPayload(
+            incoming.relationship_id,
+            user,
+            null,
+            'outgoing',
+            'accepted',
+          ),
+        }
+      }
+      const existingOutgoing = state.social.outgoing.find((item) => item.user.id === payload.user_id)
+      if (existingOutgoing) {
+        return {
+          status: 'pending',
+          relationship: socialRelationshipPayload(
+            existingOutgoing.relationship_id,
+            existingOutgoing.user,
+            existingOutgoing.message,
+            'outgoing',
+          ),
+        }
+      }
+      const id = relationshipId(++socialSequence)
+      state.social.outgoing.push({
+        relationship_id: id,
+        user,
+        message,
+        created_at: new Date().toISOString(),
+      })
+      return {
+        status: 'pending',
+        relationship: socialRelationshipPayload(id, user, message, 'outgoing'),
+      }
+    })
+
+  api.acceptFriendRequest = (id: string) =>
+    respond<{ friend: FriendListItem }>(() => {
+      const incoming = state.social.incoming.find((item) => item.relationship_id === id)
+      if (!incoming) throw new ApiError('好友申请不存在', 404, 'not_found')
+      state.social.incoming = state.social.incoming.filter((item) => item !== incoming)
+      const friend: FriendListItem = {
+        relationship_id: id,
+        user: { ...incoming.user },
+        since: new Date().toISOString(),
+      }
+      if (!state.social.friends.some((item) => item.user.id === incoming.user.id)) {
+        state.social.friends.push(friend)
+      }
+      if (!state.social.following.some((item) => item.id === incoming.user.id)) {
+        state.social.following.push({ ...incoming.user })
+      }
+      return { friend: { ...friend, user: { ...friend.user } } }
+    })
+
+  api.declineFriendRequest = (id: string) =>
+    respond<{ ok: boolean }>(() => {
+      const incoming = state.social.incoming.find((item) => item.relationship_id === id)
+      if (!incoming) throw new ApiError('好友申请不存在', 404, 'not_found')
+      state.social.incoming = state.social.incoming.filter((item) => item !== incoming)
+      return { ok: true }
+    })
+
+  api.cancelFriendRequest = (id: string) =>
+    respond<{ ok: boolean }>(() => {
+      state.social.outgoing = state.social.outgoing.filter((item) => item.relationship_id !== id)
+      return { ok: true }
+    })
+
+  api.removeFriend = (uid: string) =>
+    respond<{ ok: boolean }>(() => {
+      state.social.friends = state.social.friends.filter((item) => item.user.id !== uid)
+      return { ok: true }
+    })
+
+  api.blockUser = (uid: string) =>
+    respond<{ ok: boolean }>(() => {
+      const user = socialUserById(uid)
+      state.social.friends = state.social.friends.filter((item) => item.user.id !== uid)
+      state.social.incoming = state.social.incoming.filter((item) => item.user.id !== uid)
+      state.social.outgoing = state.social.outgoing.filter((item) => item.user.id !== uid)
+      state.social.following = state.social.following.filter((item) => item.id !== uid)
+      state.social.followers = state.social.followers.filter((item) => item.id !== uid)
+      if (!state.social.blocks.some((item) => item.user.id === uid)) {
+        state.social.blocks.push({ user, blocked_at: new Date().toISOString() })
+      }
+      return { ok: true }
+    })
+
+  api.unblockUser = (uid: string) =>
+    respond<{ ok: boolean }>(() => {
+      state.social.blocks = state.social.blocks.filter((item) => item.user.id !== uid)
+      return { ok: true }
+    })
+
   api.auditLogs = (params: AuditLogListParams = {}) => {
     const scenario = getScenario()
     if (scenario === 'loading') return new Promise<AuditLogListResponse>(() => {})
@@ -758,5 +1145,24 @@ export function installExampleApiMock(getScenario: () => ConsoleScenario): () =>
     api.moderatePost = original.moderatePost
     api.deletePost = original.deletePost
     api.auditLogs = original.auditLogs
+    api.followStatus = original.followStatus
+    api.followUser = original.followUser
+    api.unfollowUser = original.unfollowUser
+    api.userFollowers = original.userFollowers
+    api.userFollowing = original.userFollowing
+    api.friendSummary = original.friendSummary
+    api.listFriends = original.listFriends
+    api.listFriendRequests = original.listFriendRequests
+    api.listFriendBlocks = original.listFriendBlocks
+    api.friendStatus = original.friendStatus
+    api.friendSettings = original.friendSettings
+    api.updateFriendSettings = original.updateFriendSettings
+    api.sendFriendRequest = original.sendFriendRequest
+    api.acceptFriendRequest = original.acceptFriendRequest
+    api.declineFriendRequest = original.declineFriendRequest
+    api.cancelFriendRequest = original.cancelFriendRequest
+    api.removeFriend = original.removeFriend
+    api.blockUser = original.blockUser
+    api.unblockUser = original.unblockUser
   }
 }

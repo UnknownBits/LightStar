@@ -34,6 +34,8 @@ pub const POST_MODERATE: &str = "post:moderate";
 pub const POST_CATEGORY_MANAGE: &str = "post:category:manage";
 /// 查看安全审计日志（只读）。
 pub const AUDIT_READ: &str = "audit:read";
+/// 使用好友功能：好友申请、好友管理、黑名单与好友设置。
+pub const FRIEND_MANAGE: &str = "friend:manage";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

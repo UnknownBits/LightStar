@@ -7,6 +7,8 @@ mod account;
 mod audit;
 mod common;
 mod email;
+mod follows;
+mod friends;
 mod misc;
 mod notes;
 mod oauth;
@@ -21,6 +23,12 @@ pub use account::{
 };
 pub use audit::list_audit_logs;
 pub use email::{get_mail_settings, send_code, send_test_mail, update_mail_settings, verify_code};
+pub use follows::{follow_status, follow_user, list_followers, list_following, unfollow_user};
+pub use friends::{
+    accept_friend_request, block_user, cancel_friend_request, create_friend_request,
+    decline_friend_request, friend_status, friend_summary, get_friend_settings, list_friend_blocks,
+    list_friend_requests, list_friends, remove_friend, unblock_user, update_friend_settings,
+};
 pub use misc::{health, list_users, user_profile};
 pub use notes::{create_note, delete_note, list_notes, stats, update_note};
 pub use oauth::{get_oauth_settings, update_oauth_settings};

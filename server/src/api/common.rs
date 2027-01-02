@@ -2,6 +2,9 @@
 
 use axum::http::header::USER_AGENT;
 use axum::http::HeaderMap;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use uuid::Uuid;
 
 use crate::auth;
 use crate::error::{ApiError, ApiResult};
@@ -11,7 +14,95 @@ use crate::repo;
 use crate::session;
 use crate::state::AppState;
 
-/// 校验并规范化 UUID 路径/查询/请求体字段；非法值统一返回 400。
+/// 社交列表通用分页大小：默认 30，最大 100。
+pub(super) fn parse_page_limit(raw: Option<&str>) -> ApiResult<i64> {
+    let Some(value) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(30);
+    };
+    let parsed: i64 = value
+        .parse()
+        .map_err(|_| ApiError::bad_request("limit 必须是整数"))?;
+    if parsed < 1 {
+        return Err(ApiError::bad_request("limit 必须大于 0"));
+    }
+    Ok(parsed.min(100))
+}
+
+fn invalid_time_cursor() -> ApiError {
+    ApiError::bad_request("分页游标无效")
+}
+
+fn valid_cursor_time(value: &str) -> bool {
+    if value.len() != 27 {
+        return false;
+    }
+    let bytes = value.as_bytes();
+    for (index, ch) in bytes.iter().enumerate() {
+        let ok = match index {
+            4 | 7 => *ch == b'-',
+            10 => *ch == b'T',
+            13 | 16 => *ch == b':',
+            19 => *ch == b'.',
+            26 => *ch == b'Z',
+            _ => ch.is_ascii_digit(),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    let parse = |range: std::ops::Range<usize>| value[range].parse::<u32>().ok();
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
+        parse(0..4),
+        parse(5..7),
+        parse(8..10),
+        parse(11..13),
+        parse(14..16),
+        parse(17..19),
+    ) else {
+        return false;
+    };
+    if year == 0 || hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return false,
+    };
+    day >= 1 && day <= max_day
+}
+
+/// 编码社交列表游标：base64url(`<精确 UTC 时间>|<uuid>`)，配套 `(时间, id)` 复合排序。
+pub(super) fn encode_time_cursor(time: &str, id: &str) -> String {
+    URL_SAFE_NO_PAD.encode(format!("{time}|{id}").as_bytes())
+}
+
+/// 解码并校验社交列表游标。
+pub(super) fn decode_time_cursor(raw: &str) -> ApiResult<(String, String)> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(raw.trim())
+        .map_err(|_| invalid_time_cursor())?;
+    let text = String::from_utf8(bytes).map_err(|_| invalid_time_cursor())?;
+    let Some((time, id)) = text.split_once('|') else {
+        return Err(invalid_time_cursor());
+    };
+    if !valid_cursor_time(time) {
+        return Err(invalid_time_cursor());
+    }
+    let id = Uuid::parse_str(id)
+        .map_err(|_| invalid_time_cursor())?
+        .to_string();
+    Ok((time.to_string(), id))
+}
+
 pub(super) fn parse_uuid_field(raw: &str, field: &str) -> ApiResult<String> {
     let trimmed = raw.trim();
     uuid::Uuid::parse_str(trimmed)

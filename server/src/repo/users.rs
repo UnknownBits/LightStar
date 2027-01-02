@@ -130,18 +130,22 @@ pub struct PublicProfileRow {
     pub display_name: String,
     pub created_at: Option<String>,
     pub last_login_at: Option<String>,
+    pub followers_count: i64,
+    pub following_count: i64,
 }
 
 /// 按 ID 查询用户公开资料，不存在时返回 `None`。
 pub async fn public_profile(db: &Db, user_id: &str) -> ApiResult<Option<PublicProfileRow>> {
     let sql = r#"
         SELECT
-            id::text AS id,
-            display_name,
-            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
-            to_char(last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at
-        FROM app_users
-        WHERE id = $1::uuid
+            u.id::text AS id,
+            u.display_name,
+            to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(u.last_login_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_login_at,
+            (SELECT count(*) FROM user_follows f WHERE f.followee_id = u.id) AS followers_count,
+            (SELECT count(*) FROM user_follows f WHERE f.follower_id = u.id) AS following_count
+        FROM app_users u
+        WHERE u.id = $1::uuid
         LIMIT 1
     "#;
     Ok(sqlx::query_as::<_, PublicProfileRow>(sql)

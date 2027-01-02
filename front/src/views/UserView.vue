@@ -10,6 +10,7 @@ import UDescriptions from '@/components/ui/UDescriptions.vue'
 import ULink from '@/components/ui/ULink.vue'
 import ULoading from '@/components/ui/ULoading.vue'
 import UStatistic from '@/components/ui/UStatistic.vue'
+import UserRelationshipBar from '@/components/friends/UserRelationshipBar.vue'
 import { ApiError, api, type UserProfile } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
@@ -111,6 +112,17 @@ watch(uid, () => void load(), { immediate: true })
       </Card>
     </div>
 
+    <section v-if="profile" class="profile-social">
+      <UserRelationshipBar
+        :target-id="uid || ''"
+        :target-name="profile.display_name"
+        :followers-count="profile.followers_count ?? 0"
+        :following-count="profile.following_count ?? 0"
+        :is-self="isSelf"
+        @changed="load()"
+      />
+    </section>
+
     <ULoading v-else-if="loading" text="正在加载用户资料…" />
   </div>
 </template>
@@ -138,6 +150,8 @@ watch(uid, () => void load(), { immediate: true })
 }
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+
+.profile-social { min-width: 0; }
 
 @media (max-width: 760px) {
   .profile-grid { grid-template-columns: 1fr; }

@@ -27,6 +27,7 @@ const error = ref('')
 
 const category = ref(queryString(route.query.category))
 const sort = ref<'latest' | 'active'>(route.query.sort === 'active' ? 'active' : 'latest')
+const feed = ref<'all' | 'following'>('all')
 const author = computed(() => queryString(route.query.author))
 const authorName = computed(() => {
   const found = posts.value.find((post) => post.author.id === author.value)
@@ -38,6 +39,11 @@ const sortOptions: Array<{ value: 'latest' | 'active'; label: string }> = [
   { value: 'latest', label: '最新发布' },
   { value: 'active', label: '最近活跃' },
 ]
+const feedOptions: Array<{ value: 'all' | 'following'; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'following', label: '关注' },
+]
+const showFeedToggle = computed(() => auth.isAuthenticated && !author.value)
 
 async function loadCategories() {
   try {
@@ -55,9 +61,11 @@ async function loadPosts(reset: boolean) {
     loadingMore.value = true
   }
   try {
+    const following = feed.value === 'following'
     const data = await api.listPosts({
       category: category.value || undefined,
-      author: author.value || undefined,
+      author: following ? undefined : author.value || undefined,
+      feed: following ? 'following' : undefined,
       sort: sort.value,
       limit: 20,
       cursor: reset ? undefined : (nextCursor.value ?? undefined),
@@ -85,7 +93,11 @@ function clearAuthor() {
   void router.replace({ name: 'posts', query })
 }
 
-watch([author, sort], () => {
+watch([author, sort, feed], () => {
+  if (author.value && feed.value === 'following') {
+    feed.value = 'all'
+    return
+  }
   void loadPosts(true)
 })
 
@@ -140,7 +152,10 @@ onMounted(() => {
     </div>
 
     <div class="list-toolbar">
-      <USegmented v-model="sort" :options="sortOptions" aria-label="排序方式" />
+      <div class="posts-toolbar-controls">
+        <USegmented v-if="showFeedToggle" v-model="feed" :options="feedOptions" aria-label="帖子范围" />
+        <USegmented v-model="sort" :options="sortOptions" aria-label="排序方式" />
+      </div>
       <span v-if="!loading" class="posts-count">
         {{ posts.length }} 篇{{ nextCursor ? '（还有更多）' : '' }}
       </span>
@@ -158,7 +173,14 @@ onMounted(() => {
       <div v-if="posts.length" class="post-list">
         <PostCard v-for="post in posts" :key="post.id" :post="post" />
       </div>
-      <UEmptyState v-else description="暂时没有符合条件的帖子。">
+      <UEmptyState
+        v-else
+        :description="
+          feed === 'following'
+            ? '还没有关注的人，或关注的人暂未发帖。'
+            : '暂时没有符合条件的帖子。'
+        "
+      >
         <template #action>
           <UButton v-if="canPost" @click="router.push('/posts/new')">
             发布第一篇帖子
@@ -214,5 +236,12 @@ onMounted(() => {
 .posts-count {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.posts-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 </style>

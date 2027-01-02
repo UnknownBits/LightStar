@@ -112,6 +112,8 @@ fn cursor_condition(
 pub struct PublicPostFilter<'a> {
     pub category_slug: Option<&'a str>,
     pub author_id: Option<&'a str>,
+    /// 仅返回该用户关注的人发布的帖子（关注动态）。
+    pub following_of: Option<&'a str>,
     pub sort: PostSort,
     pub cursor: Option<&'a PostCursor>,
     /// SQL 实际取回条数（调用方传 limit + 1 以判断是否有下一页）。
@@ -129,6 +131,8 @@ pub async fn list_public_posts(
          WHERE p.status = 'published' \
            AND ($1::text IS NULL OR c.slug = $1::text) \
            AND ($2::uuid IS NULL OR p.author_id = $2::uuid) \
+           AND ($7::uuid IS NULL OR p.author_id IN \
+               (SELECT f.followee_id FROM user_follows f WHERE f.follower_id = $7::uuid)) \
            AND {cursor_sql} \
          ORDER BY p.pinned DESC, {time_col} DESC, p.id DESC \
          LIMIT $6"
@@ -148,6 +152,7 @@ pub async fn list_public_posts(
         .bind(time)
         .bind(id)
         .bind(filter.limit)
+        .bind(filter.following_of)
         .fetch_all(db.pool())
         .await?)
 }

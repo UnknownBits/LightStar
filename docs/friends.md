@@ -2,6 +2,8 @@
 
 本文规划 LightStar 的**单向关注**、**双向好友**与**动态追踪**。按产品规则：单向关注即可追踪对方动态；互相关注后可进一步申请好友；直接申请好友并被同意时默认补足互相关注。设计沿用现有约定：HttpOnly Cookie 会话、RBAC 权限目录、迁移只追加、邮箱属敏感字段、写请求统一经过 `csrf_guard`、`/example` 仅开发模式。
 
+> 状态：已完成实现（迁移 `0010_follows_friends.sql`、后端 `repo/follows.rs` / `repo/friends.rs` / `api/follows.rs` / `api/friends.rs` 与前端 `FriendsView` / `UserRelationshipBar` / 关注动态流 / `/example` mock）。
+
 > 迁移编号：`docs/microsoft-oauth.md` 已预留 `0009_oauth_identities.sql`，本方案使用 **`0010_follows_friends.sql`**；如实施顺序变化，以届时下一个可用编号为准。
 
 ## 1. 目标、边界与关键取舍

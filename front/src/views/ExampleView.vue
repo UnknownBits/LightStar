@@ -38,6 +38,7 @@ import MailPanel from '@/components/console/MailPanel.vue'
 import OAuthPanel from '@/components/console/OAuthPanel.vue'
 import PostModerationPanel from '@/components/console/PostModerationPanel.vue'
 import PostCategoryPanel from '@/components/console/PostCategoryPanel.vue'
+import FriendsView from '@/views/FriendsView.vue'
 import ExampleBlock from '@/dev/ExampleBlock.vue'
 import {
   DEMO_MARKDOWN_HTML,
@@ -104,6 +105,10 @@ const tocGroups = [
       { id: 'example-post-card', label: 'PostCard' },
       { id: 'example-markdown-content', label: 'MarkdownContent' },
     ],
+  },
+  {
+    title: '社交',
+    links: [{ id: 'example-friends-view', label: 'FriendsView' }],
   },
   {
     title: '控制台',
@@ -1755,6 +1760,27 @@ function handleRefresh(key: OverviewEventKey) {
           <div class="demo-markdown-shell">
             <MarkdownContent :html="DEMO_MARKDOWN_HTML" />
           </div>
+        </ExampleBlock>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- 社交 -->
+    <section class="example-group" aria-label="社交组件示例">
+      <header class="example-group__head">
+        <h2>社交</h2>
+        <span>views/FriendsView.vue · 关注与好友</span>
+      </header>
+
+      <div class="example-grid">
+        <ExampleBlock
+          id="example-friends-view"
+          title="FriendsView"
+          path="views/FriendsView.vue"
+          wide
+          plain
+          description="好友与关注页面：好友 / 收到与已发送申请 / 黑名单 / 我的关注五个视图，支持添加好友（UID 或主页链接）、接受（默认互关）、拒绝、撤回、删除好友、拉黑/解除拉黑、取关与隐私设置；示例页由 mock 提供状态，跟随顶部「控制台模拟场景」切换空态 / 加载 / 错误。"
+        >
+          <FriendsView :key="`example-friends-${scenario}`" />
         </ExampleBlock>
       </div>
     </section>

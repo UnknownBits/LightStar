@@ -9,6 +9,7 @@
 - 认证：HttpOnly Cookie 会话；密码 + 邮箱验证码 + WebAuthn 通行密钥；第三方登录（Microsoft OAuth）仅提供控制台配置管理，登录流程待实现
 - 授权：四级角色（user / moderator / admin / super）+ 权限目录 + 个人 allow/deny
 - 社区：板块 + 帖子 + 扁平评论，游客可读；Markdown 服务端渲染与清洗
+- 社交：单向关注与关注动态流；好友需申请审批（接受时自动互关）；黑名单与好友申请隐私设置
 
 ## 后端目录
 
@@ -22,6 +23,8 @@ server/src/
 │   ├── account.rs   注册 / 登录 / 会话 / 资料 / 注销
 │   ├── audit.rs     审计日志只读查询（事件/用户筛选、游标分页）
 │   ├── email.rs     验证码、邮件设置、测试邮件
+│   ├── follows.rs   单向关注、关系状态、关注/粉丝列表
+│   ├── friends.rs   好友申请 / 好友 / 黑名单 / 隐私设置
 │   ├── oauth.rs     第三方登录（Microsoft OAuth）配置管理
 │   ├── passkeys.rs  通行密钥注册与登录
 │   ├── permissions.rs 角色与权限管理
@@ -35,6 +38,8 @@ server/src/
 │   ├── users.rs         账户读写
 │   ├── authorization.rs 授权快照、角色/覆盖、super 引导
 │   ├── mail.rs          邮件配置与验证码
+│   ├── follows.rs       关注与粉丝列表
+│   ├── friends.rs       好友关系 pair 事务、黑名单与隐私设置
 │   ├── oauth.rs         第三方登录配置读写
 │   ├── passkeys.rs      通行密钥
 │   ├── notes.rs         笔记
@@ -54,6 +59,7 @@ server/src/
 ├── permissions.rs   权限常量、角色层级、有效权限计算
 ├── models.rs        数据库行类型与对外 DTO
 ├── post_tests.rs    帖子系统真实 PostgreSQL + Router 集成测试
+├── friend_tests.rs  关注与好友系统真实 PostgreSQL + Router 集成测试
 └── error.rs         统一错误响应
 ```
 
@@ -72,11 +78,13 @@ front/src/
 ├── api.ts            fetch 封装、API 类型、错误类型
 ├── router/           路由与 requiresAuth / requiresManager / permission 守卫
 ├── stores/auth.ts    登录态、角色、权限、canManage、bootstrap
-├── views/            页面级组件（首页、帖子、登录、账户、控制台等）
+├── stores/friends.ts 好友摘要缓存（导航角标 / 好友页 / 操作后刷新）
+├── views/            页面级组件（首页、帖子、用户主页、好友与关注、登录、账户、控制台等）
 ├── components/       前端组件
 │   ├── ui/           通用 UI（Card、UAlert、UBadge、UButton、UChart、UEmptyState、UField、ULink、ULoading、USegmented、PageHeader）
 │   ├── layout/       顶部导航与搜索（Bar、MenuItem、SearchBox）
 │   ├── posts/        帖子卡片、Markdown 内容展示
+│   ├── friends/      用户主页关系操作条（关注 / 回关 / 好友申请 / 删除 / 拉黑与关注列表抽屉）
 │   └── console/      控制台概览 Dashboard（统计卡片、折线/环形图、目标进度、近期用户与动态）与独立面板（用户列表、邮件设置、第三方登录、帖子管理、帖子板块、审计日志）
 ├── assets/patterns.css 跨页面复用的布局模式（列表、表格、工具栏、搜索框、加载更多等）
 └── utils/            账户状态文案、审计事件文案、帖子状态文案、ECharts 按需注册、WebAuthn 辅助、BEM 工具、UI 色调类型
@@ -119,6 +127,9 @@ front/src/
 | `post_categories` | 帖子板块（软停用，slug 不可改，可按权限限制发帖） |
 | `posts` | 帖子（Markdown 源文、状态 published/hidden/deleted、置顶/精华/评论锁） |
 | `post_comments` | 扁平评论（纯文本，状态与软删除） |
+| `user_follows` | 单向关注关系（follower → followee） |
+| `friend_relationships` | 好友关系规范化 pair（pending / accepted / declined / blocked，黑名单与申请共用） |
+| `friend_settings` | 好友申请隐私设置（everyone / nobody） |
 | `_sqlx_migrations` | 迁移版本 |
 
 会话、WebAuthn 挑战与登录失败计数不在 PostgreSQL：配置 `REDIS_URL` 时存 Redis，否则存进程内存。审计触发器写入异常只发 WARNING，不阻断状态变更。

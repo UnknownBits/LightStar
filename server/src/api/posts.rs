@@ -356,14 +356,16 @@ pub(crate) async fn check_content_limit(
 pub struct ListPostsQuery {
     pub category: Option<String>,
     pub author: Option<String>,
+    pub feed: Option<String>,
     pub sort: Option<String>,
     pub limit: Option<String>,
     pub cursor: Option<String>,
 }
 
-/// 公开帖子列表：只返回已发布帖子，游客可访问。
+/// 公开帖子列表：只返回已发布帖子，游客可访问；`feed=following` 需要登录并只看关注的人。
 pub async fn list_posts(
     State(state): State<AppState>,
+    viewer: OptionalAuthUser,
     Query(query): Query<ListPostsQuery>,
 ) -> ApiResult<Json<PostListResponse>> {
     let sort = parse_sort(query.sort.as_deref())?;
@@ -371,12 +373,33 @@ pub async fn list_posts(
     let author_id = parse_optional_uuid(query.author.as_deref(), "作者 ID")?;
     let category_slug = parse_category_slug(query.category.as_deref());
     let cursor = parse_cursor(query.cursor.as_deref())?;
+    let feed = query
+        .feed
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let following_of = match feed {
+        None | Some("all") => None,
+        Some("following") => {
+            if author_id.is_some() {
+                return Err(ApiError::bad_request(
+                    "feed=following 不能与 author 参数同时使用",
+                ));
+            }
+            let Some(user) = viewer.0 else {
+                return Err(ApiError::unauthorized("登录后才能查看关注动态"));
+            };
+            Some(user.id)
+        }
+        Some(_) => return Err(ApiError::bad_request("feed 只支持 all 或 following")),
+    };
 
     let records = repo::list_public_posts(
         &state.db,
         repo::PublicPostFilter {
             category_slug,
             author_id: author_id.as_deref(),
+            following_of: following_of.as_deref(),
             sort,
             cursor: cursor.as_ref(),
             limit: limit + 1,

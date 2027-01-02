@@ -6,7 +6,7 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
@@ -31,6 +31,7 @@ pub fn build(state: AppState, dist_dir: PathBuf) -> Router {
         .allow_methods([
             Method::GET,
             Method::POST,
+            Method::PUT,
             Method::PATCH,
             Method::DELETE,
             Method::OPTIONS,
@@ -70,6 +71,39 @@ pub fn build(state: AppState, dist_dir: PathBuf) -> Router {
         .route("/stats", get(api::stats))
         .route("/users", get(api::list_users))
         .route("/users/{uid}", get(api::user_profile))
+        .route("/users/{uid}/followers", get(api::list_followers))
+        .route("/users/{uid}/following", get(api::list_following))
+        .route(
+            "/user/follows/{uid}",
+            post(api::follow_user).delete(api::unfollow_user),
+        )
+        .route("/user/follows/status/{uid}", get(api::follow_status))
+        .route("/friends/summary", get(api::friend_summary))
+        .route(
+            "/friends/settings",
+            get(api::get_friend_settings).patch(api::update_friend_settings),
+        )
+        .route("/friends/status/{uid}", get(api::friend_status))
+        .route("/friends/blocks", get(api::list_friend_blocks))
+        .route(
+            "/friends/blocks/{uid}",
+            put(api::block_user).delete(api::unblock_user),
+        )
+        .route(
+            "/friends/requests",
+            get(api::list_friend_requests).post(api::create_friend_request),
+        )
+        .route(
+            "/friends/requests/{id}/accept",
+            post(api::accept_friend_request),
+        )
+        .route(
+            "/friends/requests/{id}/decline",
+            post(api::decline_friend_request),
+        )
+        .route("/friends/requests/{id}", delete(api::cancel_friend_request))
+        .route("/friends", get(api::list_friends))
+        .route("/friends/{uid}", delete(api::remove_friend))
         .route("/permissions", get(api::permission_catalog))
         .route(
             "/permissions/{uid}",
